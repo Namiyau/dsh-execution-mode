@@ -1,0 +1,100 @@
+# Changelog
+
+## 0.1.4 — 2026-12-03
+
+### 会话内实时模式切换
+
+- 新增 `modeRevision`：每次有效模式变化递增本会话版本；子 Agent 的版本令牌同时组合父链版本。
+- 切换模式立即使旧确认请求、排队中的确认/决策、临时前台许可和已放行但未派发的调用失效：
+  - 打开的确认请求通过 `AbortController` 取消，并在回答后再次校验版本，旧弹窗即使被回答也不能重新授予权限。
+  - 排队等待互斥锁/确认的操作在获得执行权时校验版本，版本变化直接拒绝并提示按最新模式重试。
+  - 临时许可绑定版本；版本变化后 `activeLease` 立即撤销。
+  - 已放行的前台调用带版本标签；`tools/execute` 发现版本变化时立即 abort 协作式 signal。
+- 正在执行的动作在安全边界结束：所有前台调用都安装可协作取消的 `AbortSignal`，模式切换时 abort；不强制终止不响应取消的工具，只停止后续前台派发。
+- 模式切换无需结束当前任务：后续 `tools/pre-execute` 立即读取最新模式，动态提示词在下一次组装时更新。
+- **子 Agent 严格实时继承**：`depth > 0` 的子会话始终跟随父会话当前模式，忽略自身旧覆盖；`set-mode` 返回 `subagent-inherits`，UI 菜单项禁用并显示继承说明。Fork（depth 0）仍是独立会话，创建时快照父模式。
+- 按钮生效反馈：`已生效`（✓ 短暂显示）、`等待当前动作结束…`（… 轮询 Host 的 pending 状态）、`切换失败`（! + 错误码并回退到 Host 确认值）。
+- 父会话切换模式会主动撤销所有子 Agent 的前台许可、确认请求和已放行调用；无需子 Agent 结束任务。
+- 重新选择当前模式不会无谓作废旧许可；修改默认模式只作废实际受影响的会话。
+
+### 工具路由与风险分类
+
+- 提示词消除 Playwright 与 DoYourWeb 的已有标签页冲突：**新建标签页/常规网页用 Playwright；已有标签页接管用 DoYourWeb**，DoYourWeb 不可用时 Playwright 兜底。
+- 不再把 `app_*` 固定归入 Copylee：Copylee 只描述前台软件/可视化能力；DoYourWeb 等插件的 `app_*` 按真实目标判断（读取/查询后台，GUI 操作按模式），未知 GUI 形状的 `app_*` 归为未知。
+- 修正 Yu-tao-Li 目标语义：
+  - `browserTab` + 页面坐标 / 页面元素 / `t…:` 页面 ID = **浏览器通道，后台**；
+  - 省略 `browserTab` 或 `browserTab:"desktop"` 的 `x/y` = **真实桌面坐标，前台**；
+  - `launch_app` 的 `desktop:"background"` = 隐藏桌面，后台；`current`/省略 = 用户桌面，前台。
+- UIA/批量：`double_click` 仅 elementId、`invoke` 默认 `fallbackClick:true` 归为未知；`batch`/`testCase` 递归检查，页面 tab 的批量操作归后台，桌面 click/clickText/invoke 归未知。
+- 未知 MCP：带 `browserTab`/`desktop`/坐标/窗口/元素参数或 browser/page/tab 名称的归未知；普通无界面 API 仍后台。
+- 浏览器通道读取真实参数：`browser_act.steps[].op` 写入证据；Playwright 保持页面后台、headed/focus 前台、不可读代码未知。
+- GUI 脚本补充 `Invoke-Item`、`wscript/mshta`、`start notepad`、`notepad/explorer` 命令、Python GUI 库等证据；普通 `git/npm/node/tsc/python`、文件操作、无界面 API 不受影响。
+- 修正 `mcp__unknown__browser_*` 被通用 `browser_` 分支误判为后台的问题（仅非 MCP 的 DoYourWeb 原生 `browser_*` 直接归浏览器通道）。
+
+### 智能模式
+
+- `cordis.patch.yml` 默认空闲阈值同步为 **15 秒**。
+- 保留 `idle/light/active/high/unknown` 与 10 秒输入频率；偶尔移动鼠标/查看输出不阻止前台。
+- 决策继续综合任务前台必要性、当前模式和最新活动；用户持续活跃时先评估后台，确实需要才询问；区分自动许可与用户明确许可。
+- 随意模式仍完全透明：空提示词、不声明工具、不启动活动/历史采样、不限制工具。
+
+### 测试与交付
+
+- 回归测试增至 **61 项**，新增运行中切换、旧确认/旧许可竞争、排队失效、在途 abort、pending 反馈、子 Agent 严格继承、父变更使子确认失效、同模式不误伤、默认模式变更、Wincu 页面坐标/隐藏桌面、app_* 归属、未知浏览器 MCP 等用例。
+- 新增 React/jsdom 用例验证按钮 `pending → effective` 状态。
+- 未修改 DSH 核心、其他插件/MCP/技能；未重启 DSH 客户端/Host。
+
+## 0.1.3 — 2026-12-03
+
+### 活动判断
+
+- 活动状态从 4 级扩展为 5 级：`idle` / `light` / `active` / `high` / `unknown`；智能模式允许 `idle` 与 `light` 直接使用前台。
+- 默认空闲阈值从 60s 改为 **15s**；新增最近 **10s 输入频率**窗口，结合最近输入时间与输入次数判断，避免偶尔移动鼠标或查看 DSH 输出长期阻止前台。
+- 新增 Smart 会话的低频历史采样（每 2–2.5s 一次，仅窗口元数据），首个前台决策不再只有“最近一次输入”。
+- 场景识别需要佐证：Steam、飞书、Teams、`javaw` 等进程名单独不再判定为游戏/会议；需要全屏、会议标题关键词或专门播放器/游戏进程等组合证据。未知全屏窗口按活动等级处理，不再一律 `high`。
+- 自定义保护应用仍按用户意图判定为高干扰；保护开关可分别关闭游戏/影音/会议/演示。
+- 保留 Agent 模拟输入掩码；前台操作前强制刷新活动状态。
+- 智能模式的自动许可在执行中检测到持续活动/高干扰时撤销，并通过 `tools/execute` 安装可协作取消的 `AbortSignal`；用户明确许可不会因用户仍活跃而反复撤销。
+
+### 工具路由与风险分类
+
+- 取消“Yu-tao-Li 是所有后台浏览器任务首选”的提示词倾向；改为按任务适用性排序：Playwright Extension（常规网页/新标签页/前后台验收）→ Puppeteer/Playwright Core/CLI（项目测试、Three.js/WebGL、Headless）→ Yu-tao-Li（Windows 软件后台与后台浏览器备用）→ Copylee（前台软件/可视化）→ DoYourWeb（接管已有标签页，新建备用）→ Native Shared Browser（内嵌预览）。
+- 提示词明确：现有技能或插件偏好（chrome-playwright-preferred、wincu browserFirst）与任务适用性冲突时，以任务适用性和当前模式为准；未修改这些插件或技能。
+- `lib/policy.js` 按真实参数重写工具风险分类：
+  - `app_call` 按目标 MCP/CLI 判断，只读调用为后台、GUI 目标为前台、不可判断为未知，不再一律前台。
+  - Yu-tao-Li 区分 `elementId`（后台 UIA/页面）、屏幕 `x/y`（真实指针）、`browserTab + elementId`（页面后台）、`activate`/`dispatch`；`double_click` 的“后台投递未验证”按未知；`invoke` 默认 `fallbackClick:true` 按未知，`fallbackClick:false` 才按后台；`set_value` 按后台；`type_text` 区分 sendinput/background/焦点未知。
+  - 递归检查 `computer_batch.actions`、Wincu `batch` 的 `steps` 与 `testCase.operation`。
+  - Playwright 不再一律后台：`browser_run_code_unsafe` 按代码证据（headed/launch/focus/页面专用/文件名不可读），`browser_evaluate` 检查 focus/bringToFront；普通 CDP 页面操作仍为后台。
+  - 未知 MCP 按参数形状判断：带桌面参数/headed 文本才升级风险，普通 API 调用保持后台。
+  - Headless 脚本识别更细：`headless:false`/`--headed`/`--ui` 为前台；无显式标志的 Playwright/Puppeteer 默认 headless；Selenium 默认可见；普通 `git/npm/node/tsc/python` 不受影响。
+  - Guard 异常在强制后台模式下 **fail closed**，不再默认放行。
+
+### 授权与会话
+
+- 前台许可区分 `auto`（智能模式自动）与 `explicit`（用户明确允许）；只有自动许可会因持续活动撤销。
+- 父会话切换模式后，已有子 Agent 通过实时父链解析同步受新约束；子会话自己通过 UI 设置的模式优先。
+- 前台互斥：跨会话决策互斥 + 会话级前台租约 + 同会话并发串行；避免多个 Agent 同时争抢真实鼠标键盘。
+- UI 写入失败时回退到上一次 Host 确认的模式并显示“模式未保存”，不再让界面与 Host 状态不一致。
+- 随意模式保持透明：空提示词、不声明 `execution_mode` 工具、不启动活动采样/历史采样、不限制工具。
+
+### 其他
+
+- 插件本地 RPC 改为 loopback-only 的匿名路由（无敏感数据），避免桌面壳与浏览器 Cookie 处理差异导致设置页一直“加载中”；设置页增加重试与具体错误码。
+- 设置页空闲阈值默认 15s；旧版本未改动的 60s 默认值自动迁移为 15s，显式自定义值保留。
+- 新增 50 项回归测试、实时活动采样脚本、CHANGELOG 与本测试报告。
+- 未修改 DSH 核心、其他插件、MCP 配置或技能正文；未重启 DSH 客户端/Host。
+
+## 0.1.2 — 2026-12-03
+
+- 修复 WebServer 路由鉴权迁移（DSH 0.2.2+ 移除 `connection.requestRejection`），菜单实时活动行恢复。
+- 非随意模式触发按钮去掉灰色选中底框，活动行移到菜单顶部。
+- 设置页增加重试与错误码；客户端增加 raw fetch 兜底。
+
+## 0.1.1 — 2026-12-03
+
+- 修复原始工具 JSON Schema 的 `required` 形态导致 Host 行激活失败（`JsonSchemaError`）。
+- 新增工具 Schema 回归测试。
+
+## 0.1.0 — 2026-12-03
+
+- 首个版本：五模式输入框选择器、动态提示词、Windows 活动检测、前台确认、强制后台 Guard、设置页与诊断日志。

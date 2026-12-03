@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="Execution mode routing">
+  <circle cx="9.5" cy="18" r="3.4" fill="#4D6BFE"/>
+  <path d="M12.9 16.4c4.6-2.2 8.2-4.6 11.6-6.8" stroke="#4D6BFE" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M12.9 19.6c4.6 2.2 8.2 4.6 11.6 6.8" stroke="#8C99B5" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M21.4 8.2l3.9 1.2-2.3 3.4" stroke="#4D6BFE" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M21.4 27.8l3.9-1.2-2.3-3.4" stroke="#8C99B5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

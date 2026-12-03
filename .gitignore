@@ -1,0 +1,11 @@
+node_modules/
+*.tgz
+*.log
+coverage/
+test-output/
+.dem-render-test/
+.DS_Store
+Thumbs.db
+*.local
+.env
+.env.*

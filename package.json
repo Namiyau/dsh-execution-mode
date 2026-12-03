@@ -1,0 +1,68 @@
+{
+  "name": "dsh-execution-mode",
+  "version": "0.1.4",
+  "description": "Per-session execution mode for DeepSeek Harness: live mode switching, five-level Windows activity awareness and task-suitability routing for background/foreground automation.",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "execution-mode",
+    "windows",
+    "automation",
+    "computer-use"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Namiyau/dsh-execution-mode.git"
+  },
+  "homepage": "https://github.com/Namiyau/dsh-execution-mode#readme",
+  "bugs": {
+    "url": "https://github.com/Namiyau/dsh-execution-mode/issues"
+  },
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test --test-force-exit test/",
+    "probe": "node test/probe-live.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "scripts",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "TEST-REPORT.md",
+    "docs",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.2.3-alpha.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "icon": "./icon.svg"
+}

@@ -1,0 +1,11 @@
+# dsh-execution-mode bundle patch.
+#
+# Inserts one Host row. The browser half and its slots are declared by
+# `dsh.client` in package.json. The optional `config` below only seeds defaults
+# for a fresh profile; the settings page stores the user's values separately.
+- insert:
+    - id: execution-mode
+      name: dsh-execution-mode
+      config:
+        defaultMode: casual
+        idleThresholdSec: 15
