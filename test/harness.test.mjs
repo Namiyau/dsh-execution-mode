@@ -540,6 +540,18 @@ test('re-selecting the same mode keeps the current grant', async (t) => {
   assert.equal(state.result.value.permission.state, 'granted')
 })
 
+test('a subagent cannot fall back to its own stored user override', async (t) => {
+  const child = { id: 'child', header: { parentSession: 'missing-parent', depth: 1 } }
+  const sessions = { get: (id) => (id === 'child' ? child : undefined), list: () => [child] }
+  const env = setup(t, { defaultMode: 'casual' }, {
+    sessions,
+    seed: { sessions: { child: { mode: 'foreground', source: 'user' } } },
+  })
+  const state = await callRoute(env.route, 'state', { sessionId: 'child' })
+  assert.equal(state.result.value.inherited, true)
+  assert.equal(state.result.value.mode, 'casual')
+})
+
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */

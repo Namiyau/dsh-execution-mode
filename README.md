@@ -217,7 +217,7 @@ npm pack
 
 ## 11. 测试与交付
 
-- 回归测试：**61/61 通过**（`node --test --test-force-exit test/`；UI 用例需设置 `DEM_RENDER_DIR` 指向一个装了 React 19 + jsdom 的临时目录）。
+- 回归测试：**62/62 通过**（`node --test --test-force-exit test/`；UI 用例需设置 `DEM_RENDER_DIR` 指向一个装了 React 19 + jsdom 的临时目录）。
 - 覆盖：运行中模式切换、旧确认/旧许可竞争、排队失效、在途 abort、pending 反馈、子 Agent 严格继承、父变更使子确认失效、同模式不误伤、默认模式变更、多会话互斥、工具误拦截、前台风险漏判、Wincu 页面/桌面坐标、app_* 归属、未知浏览器 MCP、无界面开发命令。
 - 实时活动采样：`npm run probe`，本机读到前台 DSH、空闲约 643s → `idle`；采样失败按 `unknown`。
 - 安装包解压后再次执行 Host `apply`、真实 DSH Schema 校验与活动采样。
@@ -243,7 +243,7 @@ dsh-execution-mode/
 ├─ locale/{en,zh}.json   插件页标题与描述
 ├─ icon.svg              原创图标
 ├─ cordis.patch.yml      bundle 行（默认空闲阈值 15s）
-├─ test/                 61 项回归测试、React 交互测试与实时采样脚本
+├─ test/                 62 项回归测试、React 交互测试与实时采样脚本
 ├─ docs/
 │  ├─ screenshot.png     界面示意（由 ui-preview.html 渲染）
 │  └─ ui-preview.html    界面预览源文件

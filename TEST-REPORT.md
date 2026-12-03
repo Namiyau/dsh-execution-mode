@@ -40,7 +40,7 @@ node --test --test-force-exit test/client-*.test.mjs
 | 项目 | 结果 |
 | --- | --- |
 | 语法检查 | 5 个 JS 文件全部通过 |
-| 回归测试 | **61/61 通过**（含 3 项 React/jsdom UI 测试） |
+| 回归测试 | **62/62 通过**（含 3 项 React/jsdom UI 测试） |
 | 实时活动采样 | 通过：前台 DSH、空闲约 643s → `idle`；预热后单次采样 0–1ms |
 | 真实 DSH Schema 校验 | `assertSupportedJsonSchema` + `validateJsonSchemaValue` 通过 |
 | 打包解压 | 15+ 文件哈希与源码一致；packaged `apply` 成功 |
@@ -73,6 +73,8 @@ node --test --test-force-exit test/client-*.test.mjs
   - `depth:1` 子会话 `state.inherited === true`；父 smart → 子 smart；父 force → 子 force。
   - 子 `set-mode` 返回 `error.code === 'subagent-inherits'`，不写入覆盖。
   - 父切换会撤销子已持有的前台许可。
+- `a subagent cannot fall back to its own stored user override`
+  - 父会话已不存在、子会话残留旧 v0.1.3 `source:'user'` 覆盖时，仍只使用 `inherit` 快照/默认值，不会放宽为旧用户模式。
 - `forks snapshot the parent mode and remain independent`
   - `depth:0` fork 在创建时快照父模式，父后续切换不影响 fork。
 

@@ -99,6 +99,8 @@ export function apply(ctx, config = {}) {
     if (isSubagentSession(session)) {
       const parent = parentSessionOf(session)
       if (parent) return modeOfSession(parent, depth + 1)
+      const fallback = store.sessionOverride(session.id)
+      return fallback?.source === 'inherit' && fallback.mode ? fallback.mode : settings().defaultMode
     }
     const override = store.sessionOverride(session.id)
     if (override?.source === 'user') return override.mode
