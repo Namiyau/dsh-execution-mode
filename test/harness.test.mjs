@@ -360,16 +360,15 @@ test('live mode switch applies to the next call and the next prompt assembly', a
   assert.deepEqual(decision, { kind: 'allow' })
   const foregroundPrompt = env.registrations.sections[0].text({ session })
   assert.ok(foregroundPrompt.includes('前台'))
-  assert.ok(foregroundPrompt.includes('自主执行'))
-  assert.ok(foregroundPrompt.includes('重要设计偏好'))
-  assert.ok(foregroundPrompt.includes('禁止反复进行流程性审批'))
+  assert.ok(foregroundPrompt.includes('直接放行，不额外询问'))
+  assert.ok(!foregroundPrompt.includes('## 自主模式'), 'execution section never carries autonomy')
 
   await callRoute(env.route, 'set-mode', { sessionId: 'live', mode: 'force-background' })
   decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
   assert.equal(decision.kind, 'deny')
   const forcedPrompt = env.registrations.sections[0].text({ session })
-  assert.ok(forcedPrompt.includes('无人值守'))
-  assert.ok(forcedPrompt.includes('跳过并继续'))
+  assert.ok(forcedPrompt.includes('强制后台'))
+  assert.ok(forcedPrompt.includes('不存在前台确认'))
 })
 
 test('modeRevision invalidates an open confirmation and prevents an old grant', async (t) => {
@@ -451,8 +450,7 @@ test('subagents inherit live and cannot switch their own mode', async (t) => {
   assert.equal(state.result.value.mode, 'force-background')
   const childPrompt = env.registrations.sections[0].text({ session: child })
   assert.ok(childPrompt.includes('强制后台'))
-  assert.ok(childPrompt.includes('自主执行'))
-  assert.ok(childPrompt.includes('无人值守'))
+  assert.ok(!childPrompt.includes('## 自主模式'))
 
   // A parent change revokes a child foreground lease held before it.
   await callRoute(env.route, 'set-mode', { sessionId: 'parent', mode: 'foreground' })
@@ -593,6 +591,90 @@ test('a subagent is detected through delegationDepth and the depth fallback', as
     assert.equal(state.result.value.inherited, true, `${id} should inherit`)
     assert.equal(state.result.value.mode, 'force-background')
   }
+})
+
+test('execution and autonomy switch independently', async (t) => {
+  const session = { id: 'two-axis', header: { delegationDepth: 0 } }
+  const sessions = { get: (id) => (id === 'two-axis' ? session : undefined), list: () => [session] }
+  const env = setup(t, { defaultMode: 'foreground', defaultAutonomy: 'your-call' }, { sessions })
+  const a = { session }
+
+  let state = await callRoute(env.route, 'state', { sessionId: 'two-axis' })
+  assert.equal(state.result.value.mode, 'foreground')
+  assert.equal(state.result.value.autonomy, 'your-call')
+  assert.equal(state.result.value.autonomies.length, 4)
+
+  // A foreground grant exists before the autonomy switch.
+  assert.deepEqual(await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext), { kind: 'allow' })
+  state = await callRoute(env.route, 'state', { sessionId: 'two-axis' })
+  assert.equal(state.result.value.permission.state, 'granted')
+  const revision = state.result.value.revision
+
+  // Autonomy changes only the prompt axis: no revision bump, no lease loss.
+  const switched = await callRoute(env.route, 'set-autonomy', { sessionId: 'two-axis', autonomy: 'autopilot' })
+  assert.equal(switched.result.ok, true)
+  assert.equal(switched.result.value.autonomy, 'autopilot')
+  assert.equal(switched.result.value.revision, revision)
+  state = await callRoute(env.route, 'state', { sessionId: 'two-axis' })
+  assert.equal(state.result.value.mode, 'foreground')
+  assert.equal(state.result.value.autonomy, 'autopilot')
+  assert.equal(state.result.value.permission.state, 'granted')
+  assert.ok(env.registrations.sections[1].text({ session }).includes('无人值守'))
+
+  // Execution changes leave autonomy alone.
+  await callRoute(env.route, 'set-mode', { sessionId: 'two-axis', mode: 'background-first' })
+  state = await callRoute(env.route, 'state', { sessionId: 'two-axis' })
+  assert.equal(state.result.value.mode, 'background-first')
+  assert.equal(state.result.value.autonomy, 'autopilot')
+  assert.equal(state.result.value.permission.state, 'none')
+
+  await callRoute(env.route, 'set-autonomy', { sessionId: 'two-axis', autonomy: 'native' })
+  state = await callRoute(env.route, 'state', { sessionId: 'two-axis' })
+  assert.equal(state.result.value.mode, 'background-first')
+  assert.equal(state.result.value.autonomy, 'native')
+  assert.equal(env.registrations.sections[1].text({ session }), '')
+})
+
+test('subagents inherit autonomy live and cannot switch it', async (t) => {
+  const parent = { id: 'p-autonomy', header: { delegationDepth: 0 } }
+  const child = { id: 'c-autonomy', header: { parentSession: 'p-autonomy', delegationDepth: 1 } }
+  const sessions = {
+    get: (id) => (id === 'p-autonomy' ? parent : id === 'c-autonomy' ? child : undefined),
+    list: () => [parent, child],
+  }
+  const env = setup(t, { defaultMode: 'casual', defaultAutonomy: 'your-call' }, { sessions })
+  env.registrations.listeners.get('agent/created')[0]({ agent: { session: child } })
+
+  let state = await callRoute(env.route, 'state', { sessionId: 'c-autonomy' })
+  assert.equal(state.result.value.inherited, true)
+  assert.equal(state.result.value.autonomy, 'your-call')
+
+  await callRoute(env.route, 'set-autonomy', { sessionId: 'p-autonomy', autonomy: 'autopilot' })
+  state = await callRoute(env.route, 'state', { sessionId: 'c-autonomy' })
+  assert.equal(state.result.value.autonomy, 'autopilot')
+  assert.ok(env.registrations.sections[1].text({ session: child }).includes('无人值守'))
+
+  const rejected = await callRoute(env.route, 'set-autonomy', { sessionId: 'c-autonomy', autonomy: 'native' })
+  assert.equal(rejected.result.ok, false)
+  assert.equal(rejected.result.error.code, 'subagent-inherits')
+
+  await callRoute(env.route, 'set-autonomy', { sessionId: 'p-autonomy', autonomy: 'native' })
+  state = await callRoute(env.route, 'state', { sessionId: 'c-autonomy' })
+  assert.equal(state.result.value.autonomy, 'native')
+  assert.equal(env.registrations.sections[1].text({ session: child }), '')
+})
+
+test('casual + native is the only fully transparent combination', async (t) => {
+  const session = { id: 'transparent', header: { delegationDepth: 0 } }
+  const sessions = { get: (id) => (id === 'transparent' ? session : undefined), list: () => [session] }
+  const env = setup(t, { defaultMode: 'casual', defaultAutonomy: 'native' }, { sessions })
+  assert.equal(env.registrations.sections[0].text({ session }), '')
+  assert.equal(env.registrations.sections[1].text({ session }), '')
+  assert.equal(env.registrations.toolOptions[0].when({ agent: { session } }), false)
+
+  await callRoute(env.route, 'set-autonomy', { sessionId: 'transparent', autonomy: 'your-call' })
+  assert.equal(env.registrations.sections[0].text({ session }), '')
+  assert.ok(env.registrations.sections[1].text({ session }).includes('## 自主模式'))
 })
 
 /* ------------------------------------------------------------------ */

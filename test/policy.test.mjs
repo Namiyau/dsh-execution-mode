@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 
 import {
   ACTIVITY_LEVELS,
+  AUTONOMY_IDS,
   DEFAULT_SETTINGS,
   MODE_IDS,
+  buildAutonomyPrompt,
   buildPrompt,
   classifyActivity,
   classifyBrowserCode,
@@ -26,14 +28,16 @@ test('defaults: 15s threshold and a 10s activity window', () => {
   const value = settings()
   assert.equal(value.idleThresholdSec, 15)
   assert.equal(value.activityWindowSec, 10)
-  assert.equal(DEFAULT_SETTINGS.settingsVersion, 2)
+  assert.equal(DEFAULT_SETTINGS.settingsVersion, 3)
+  assert.equal(DEFAULT_SETTINGS.defaultAutonomy, 'your-call')
 })
 
 test('settings migration only rewrites the untouched old 60s default', () => {
   assert.equal(normalizeSettings({ idleThresholdSec: 60 }).idleThresholdSec, 15)
-  assert.equal(normalizeSettings({ idleThresholdSec: 60, settingsVersion: 2 }).idleThresholdSec, 60)
+  assert.equal(normalizeSettings({ idleThresholdSec: 60, settingsVersion: 3 }).idleThresholdSec, 60)
   assert.equal(normalizeSettings({ idleThresholdSec: 45 }).idleThresholdSec, 45)
-  assert.equal(migrateSettings({}).settingsVersion, 2)
+  assert.equal(migrateSettings({}).settingsVersion, 3)
+  assert.equal(migrateSettings({ defaultMode: 'force-background' }).defaultAutonomy, 'autopilot')
 })
 
 test('settings clamp and sanitize', () => {
@@ -296,44 +300,56 @@ test('prompt: task-suitability routing, no blanket Yu-tao-Li preference', () => 
   for (const mode of MODE_IDS.filter((id) => id !== 'casual')) assert.ok(buildPrompt(mode).includes('工具选择'))
 })
 
-test('autonomy rules: no process-approval loops, mode-specific emphasis', () => {
-  assert.equal(buildPrompt('casual'), '', 'casual stays fully transparent')
-  const managed = MODE_IDS.filter((id) => id !== 'casual')
-  for (const mode of managed) {
-    const prompt = buildPrompt(mode)
-    assert.ok(prompt.includes('## 自主执行'), `${mode} carries the shared autonomy block`)
-    assert.ok(prompt.includes('简单任务直接执行'), `${mode} skips the design flow for simple tasks`)
-    assert.ok(prompt.includes('复杂任务自行设计、规划并实施'), `${mode} plans and implements autonomously`)
-    assert.ok(prompt.includes('是否批准设计'), `${mode} forbids design-approval questions`)
-    assert.ok(prompt.includes('是否批准计划'), `${mode} forbids plan-approval questions`)
-    assert.ok(prompt.includes('是否继续下一阶段'), `${mode} forbids phase-approval questions`)
-    assert.ok(prompt.includes('普通技术决策'), `${mode} decides ordinary technical questions`)
-    assert.ok(prompt.includes('不绕过 DSH 的安全审批'), `${mode} never bypasses DSH approvals`)
-    assert.ok(prompt.includes('不伪造用户回答或授权'), `${mode} never fakes consent`)
-    assert.ok(prompt.includes('先讨论'), `${mode} honours an explicit discuss-first request`)
+test('autonomy rules: shared policy, anti-over-engineering, mode emphasis', () => {
+  assert.equal(buildAutonomyPrompt('native'), '', 'native leaves DSH question policy untouched')
+  for (const autonomy of AUTONOMY_IDS.filter((id) => id !== 'native')) {
+    const prompt = buildAutonomyPrompt(autonomy)
+    assert.ok(prompt.includes('## 自主模式'), autonomy + ' has its own section header')
+    assert.ok(prompt.includes('简单任务直接执行'), autonomy + ' skips the design flow for simple tasks')
+    assert.ok(prompt.includes('复杂任务自行设计、规划并实施'), autonomy + ' plans and implements autonomously')
+    assert.ok(prompt.includes('是否批准设计'), autonomy + ' forbids design-approval questions')
+    assert.ok(prompt.includes('是否批准计划'), autonomy + ' forbids plan-approval questions')
+    assert.ok(prompt.includes('是否继续下一阶段'), autonomy + ' forbids phase-approval questions')
+    assert.ok(prompt.includes('普通技术决策'), autonomy + ' decides ordinary technical questions')
+    assert.ok(prompt.includes('不绕过 DSH 的安全审批'), autonomy + ' never bypasses DSH approvals')
+    assert.ok(prompt.includes('不伪造用户回答或授权'), autonomy + ' never fakes consent')
+    assert.ok(prompt.includes('先讨论'), autonomy + ' honours an explicit discuss-first request')
+    assert.ok(prompt.includes('任务复杂度适配'), autonomy + ' adapts to task complexity')
+    assert.ok(prompt.includes('防止过度工程化'), autonomy + ' forbids over-engineering')
+    assert.ok(prompt.includes('优先复用现有'), autonomy + ' reuses existing work')
+    assert.ok(prompt.includes('验证强度与任务风险匹配'), autonomy + ' scales verification with risk')
+    assert.ok(prompt.includes('以用户要求的结果为终点'), autonomy + ' is goal-oriented')
   }
 
-  const smart = buildPrompt('smart')
-  assert.ok(smart.includes('用户不活跃时尽量自主推进'))
-  assert.ok(smart.includes('重要设计偏好'))
-  assert.ok(smart.includes('该确认只针对真实屏幕/键鼠占用，不代表设计或计划审批'))
+  const collaborative = buildAutonomyPrompt('collaborative')
+  assert.ok(collaborative.includes('需求讨论'))
+  assert.ok(collaborative.includes('禁止反复进行流程性审批'))
+  assert.ok(collaborative.includes('简单任务不要复杂化'))
 
-  const foreground = buildPrompt('foreground')
-  assert.ok(foreground.includes('重要设计偏好'))
-  assert.ok(foreground.includes('禁止反复进行流程性审批'))
-  assert.ok(foreground.includes('直接放行，不额外询问'))
-  assert.ok(!foreground.includes('自动请求用户确认'))
+  const yourCall = buildAutonomyPrompt('your-call')
+  assert.ok(yourCall.includes('简单任务直接完成'))
+  assert.ok(yourCall.includes('优先复用现有成果'))
 
-  const backgroundFirst = buildPrompt('background-first')
-  assert.ok(backgroundFirst.includes('高度自主'))
-  assert.ok(backgroundFirst.includes('仅在真正必要时询问'))
-  assert.ok(backgroundFirst.includes('请求本次许可'))
+  const autopilot = buildAutonomyPrompt('autopilot')
+  assert.ok(autopilot.includes('无人值守'))
+  assert.ok(autopilot.includes('跳过并继续'))
+  assert.ok(autopilot.includes('不擅自扩大范围'))
+  assert.ok(autopilot.includes('以实际交付为准'))
+})
 
-  const force = buildPrompt('force-background')
-  assert.ok(force.includes('无人值守'))
-  assert.ok(force.includes('合理假设'))
-  assert.ok(force.includes('跳过并继续'))
-  assert.ok(force.includes('不存在前台确认'))
+test('execution and autonomy prompts are independent for all 20 combinations', () => {
+  for (const mode of MODE_IDS) {
+    for (const autonomy of AUTONOMY_IDS) {
+      const execution = buildPrompt(mode)
+      const autonomyPrompt = buildAutonomyPrompt(autonomy)
+      if (mode === 'casual') assert.equal(execution, '', mode + '+' + autonomy + ' execution is transparent')
+      else assert.ok(execution.includes('## 执行模式'), mode + '+' + autonomy + ' has an execution section')
+      if (autonomy === 'native') assert.equal(autonomyPrompt, '', mode + '+native has no autonomy section')
+      else assert.ok(autonomyPrompt.includes('## 自主模式'), mode + '+' + autonomy + ' has an autonomy section')
+      assert.ok(!execution.includes('## 自主模式'), 'execution prompt never carries autonomy')
+    }
+  }
+  assert.equal(buildPrompt('casual') + buildAutonomyPrompt('native'), '', 'casual + native is fully transparent')
 })
 
 test('normalize helpers', () => {

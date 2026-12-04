@@ -72,7 +72,7 @@ test('composer menu opens and selects a mode', { skip: deps === undefined }, asy
       get() { return undefined },
     })
 
-    const composer = entries.find((entry) => entry.options.name === 'conversation.input.left')
+    const composer = entries.find((entry) => entry.options.name === 'conversation.input.left' && entry.options.id === 'execution-mode')
     const root = createRoot(document.getElementById('root'))
     const act = React.act
     await act(async () => {
@@ -192,7 +192,7 @@ test('composer reports pending, then applied, after a mode switch', { skip: deps
       },
       get(name) { return name === 'connection' ? connection : undefined },
     })
-    const composer = entries.find((entry) => entry.options.name === 'conversation.input.left')
+    const composer = entries.find((entry) => entry.options.name === 'conversation.input.left' && entry.options.id === 'execution-mode')
     const root = createRoot(document.getElementById('root'))
     const act = React.act
     await act(async () => {
@@ -216,6 +216,108 @@ test('composer reports pending, then applied, after a mode switch', { skip: deps
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1200))
     })
+    assert.equal(trigger.getAttribute('data-switch'), 'effective')
+    assert.equal(document.querySelector('.dem-switch-badge')?.textContent, '✓')
+    await act(async () => { root.unmount() })
+  } finally {
+    globalThis.window = previous.window
+    globalThis.document = previous.document
+    if (previous.navigator) Object.defineProperty(globalThis, 'navigator', previous.navigator)
+    dom.window.close()
+  }
+})
+
+test('autonomy button switches independently of the execution mode', { skip: deps === undefined }, async () => {
+  const { React, createRoot, JSDOM } = deps
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', {
+    url: 'http://127.0.0.1/',
+    pretendToBeVisual: true,
+  })
+  const { window } = dom
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator'),
+  }
+  globalThis.window = window
+  globalThis.document = window.document
+  globalThis.HTMLElement = window.HTMLElement
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true })
+
+  let loaded = null
+  window.__ModuleLoader__ = { load(entry) { loaded = entry } }
+  let currentMode = 'smart'
+  let currentAutonomy = 'your-call'
+  const connection = {
+    rpc: {
+      async call(_channel, endpoint, payload) {
+        if (endpoint === 'state') {
+          return {
+            ok: true,
+            value: {
+              mode: currentMode,
+              autonomy: currentAutonomy,
+              activity: null,
+              permission: { state: 'granted', kind: 'auto' },
+              revision: 'r1',
+              pending: false,
+              inherited: false,
+              modes: [],
+              autonomies: [],
+              defaults: { mode: 'casual', autonomy: 'your-call', idleThresholdSec: 15 },
+            },
+          }
+        }
+        if (endpoint === 'set-autonomy') {
+          currentAutonomy = payload.autonomy
+          return { ok: true, value: { autonomy: payload.autonomy, revision: 'r1', pending: false } }
+        }
+        return { ok: false, error: { message: 'unsupported' } }
+      },
+    },
+  }
+
+  try {
+    vm.runInThisContext(source, { filename: 'client.js' })
+    const module = loaded.factory((name) => {
+      if (name === 'react') return React
+      if (name === 'react-dom') return { createPortal: (node) => node }
+      throw new Error(`unexpected module ${name}`)
+    })
+    const entries = []
+    module.apply({
+      effect(fn) { fn(); return () => {} },
+      locale: { register() { return () => {} }, bind() { return (key) => key } },
+      slots: {
+        inject(_name, callback) { callback() },
+        register(options, component) { entries.push({ options, component }); return () => {} },
+      },
+      get(name) { return name === 'connection' ? connection : undefined },
+    })
+    const autonomyEntry = entries.find((entry) => entry.options.id === 'execution-autonomy')
+    assert.ok(autonomyEntry, 'the autonomy slot is registered')
+    const root = createRoot(document.getElementById('root'))
+    const act = React.act
+    await act(async () => {
+      root.render(React.createElement(autonomyEntry.component, { sessionId: 'session-2', t: (key) => key }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    const trigger = document.querySelector('[data-dsh-execution-mode="autonomy-trigger"]')
+    assert.ok(trigger, 'autonomy trigger rendered')
+    assert.equal(trigger.getAttribute('data-autonomy'), 'your-call')
+
+    await act(async () => {
+      trigger.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    const autopilot = [...document.querySelectorAll('.dem-item')].find((item) => item.textContent.includes('autonomy.autopilot'))
+    assert.ok(autopilot, 'autopilot option rendered')
+    await act(async () => {
+      autopilot.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    assert.equal(currentMode, 'smart', 'execution mode untouched')
+    assert.equal(trigger.getAttribute('data-autonomy'), 'autopilot')
     assert.equal(trigger.getAttribute('data-switch'), 'effective')
     assert.equal(document.querySelector('.dem-switch-badge')?.textContent, '✓')
     await act(async () => { root.unmount() })

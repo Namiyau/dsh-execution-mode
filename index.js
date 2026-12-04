@@ -14,13 +14,18 @@
 
 import {
   ACTIVITY_LEVELS,
+  AUTONOMY_IDS,
+  AUTONOMY_MODES,
   MODE_IDS,
   MODES,
+  autonomySummary,
+  buildAutonomyPrompt,
   buildPrompt,
   classifyActivity,
   classifyToolCall,
   decideForeground,
   describeToolCall,
+  normalizeAutonomy,
   samplesActivity,
 } from './lib/policy.js'
 import { createStore } from './lib/store.js'
@@ -41,6 +46,7 @@ const RPC_CHANNEL = '/dsh-execution-mode'
 const MAX_REQUEST_BYTES = 64 * 1024
 const TOOL_NAME = 'execution_mode'
 const SECTION_NAME = 'dsh-execution-mode'
+const AUTONOMY_SECTION_NAME = 'dsh-execution-mode-autonomy'
 const DENY_CODE = 'EXECUTION_MODE_FOREGROUND_BLOCKED'
 
 export function apply(ctx, config = {}) {
@@ -135,6 +141,37 @@ export function apply(ctx, config = {}) {
       if (stored !== undefined) return stored
     }
     return settings().defaultMode
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Session autonomy (independent axis, live subagent inheritance)    */
+  /* ---------------------------------------------------------------- */
+
+  function autonomyOfSession(session, depth = 0) {
+    if (!session || typeof session.id !== 'string' || depth > 8) return settings().defaultAutonomy
+    if (isSubagentSession(session)) {
+      const parent = parentSessionOf(session)
+      if (parent) return autonomyOfSession(parent, depth + 1)
+      const fallback = store.sessionAutonomyOverride(session.id)
+      return fallback?.source === 'inherit' && fallback.autonomy
+        ? fallback.autonomy
+        : settings().defaultAutonomy
+    }
+    const override = store.sessionAutonomyOverride(session.id)
+    if (override?.source === 'user') return override.autonomy
+    return override?.autonomy ?? settings().defaultAutonomy
+  }
+
+  const autonomyOfAgent = (agent) => autonomyOfSession(agent?.session)
+
+  function effectiveAutonomyForId(sessionId) {
+    if (typeof sessionId === 'string') {
+      const session = sessionsService()?.get(sessionId)
+      if (session) return autonomyOfSession(session)
+      const stored = store.sessionAutonomy(sessionId)
+      if (stored !== undefined) return stored
+    }
+    return settings().defaultAutonomy
   }
 
   function revisionChain(session, depth = 0) {
@@ -661,7 +698,18 @@ export function apply(ctx, config = {}) {
     text: (context) => buildPrompt(modeOfSession(assembleSession(context))),
   })
 
-  // 2. Waterfall gate before dispatch.
+  // 2. Independent autonomy prompt. Native returns '' so DSH question policy
+  //    is untouched; the two axes never share state or revisions.
+  ctx.systemPrompt.section({
+    name: AUTONOMY_SECTION_NAME,
+    order: 2991,
+    interpolate: false,
+    replacement: '自主模式设置已更新：以下约束取代先前同名的自主执行说明。',
+    retirement: '自主模式约束已停用，恢复 DSH 原生提问策略。',
+    text: (context) => buildAutonomyPrompt(autonomyOfSession(assembleSession(context))),
+  })
+
+  // 3. Waterfall gate before dispatch.
   ctx.on('tools/pre-execute', async (exec, next) => {
     try {
       const result = await gate(exec)
@@ -762,13 +810,20 @@ export function apply(ctx, config = {}) {
       if (isSubagentSession(session)) {
         const parent = parentSessionOf(session)
         const inherited = parent ? modeOfSession(parent) : settings().defaultMode
+        const inheritedAutonomy = parent ? autonomyOfSession(parent) : settings().defaultAutonomy
         store.setSessionMode(session.id, inherited, 'inherit')
-        store.log({ decision: 'inherit', session: shortId(session.id), reason: `subagent:${shortId(session.header?.parentSession)}->${inherited}` })
+        store.setSessionAutonomy(session.id, inheritedAutonomy, 'inherit')
+        store.log({ decision: 'inherit', session: shortId(session.id), reason: `subagent:${shortId(session.header?.parentSession)}->${inherited}/${inheritedAutonomy}` })
         noteSmartSession(session.id, modeOfSession(session))
         return
       }
       const override = store.sessionOverride(session.id)
       if (override?.source === 'user') {
+        // Existing v0.1.x sessions keep their migrated autonomy; only sessions
+        // without any stored autonomy pick up the current default.
+        if (store.sessionAutonomy(session.id) === undefined) {
+          store.setSessionAutonomy(session.id, settings().defaultAutonomy, 'user')
+        }
         noteSmartSession(session.id, override.mode)
         return
       }
@@ -778,11 +833,14 @@ export function apply(ctx, config = {}) {
         // top-level session, unlike a subagent which follows live.
         const parent = sessionsService()?.get(parentId)
         const inherited = parent ? modeOfSession(parent) : (store.sessionMode(parentId) ?? settings().defaultMode)
+        const inheritedAutonomy = parent ? autonomyOfSession(parent) : settings().defaultAutonomy
         store.setSessionMode(session.id, inherited, 'user')
-        store.log({ decision: 'fork', session: shortId(session.id), reason: `parent:${shortId(parentId)}->${inherited}` })
+        store.setSessionAutonomy(session.id, inheritedAutonomy, 'user')
+        store.log({ decision: 'fork', session: shortId(session.id), reason: `parent:${shortId(parentId)}->${inherited}/${inheritedAutonomy}` })
       } else if (!override) {
         store.setSessionMode(session.id, settings().defaultMode, 'user')
-        store.log({ decision: 'default', session: shortId(session.id), reason: settings().defaultMode })
+        store.setSessionAutonomy(session.id, settings().defaultAutonomy, 'user')
+        store.log({ decision: 'default', session: shortId(session.id), reason: `${settings().defaultMode}/${settings().defaultAutonomy}` })
       }
       noteSmartSession(session.id, modeOfSession(session))
     } catch {
@@ -877,6 +935,8 @@ export function apply(ctx, config = {}) {
           required: ['state'],
         },
         advice: { type: 'string' },
+        autonomy: { type: 'string', enum: [...AUTONOMY_IDS] },
+        autonomyLabel: { type: 'string' },
       },
       required: ['ok', 'mode', 'modeLabel', 'advice'],
     }
@@ -904,7 +964,9 @@ export function apply(ctx, config = {}) {
       async execute(args, exec) {
         const action = args?.action === 'request_foreground' ? 'request_foreground' : 'status'
         const mode = modeOfAgent(exec.agent)
+        const autonomy = autonomyOfAgent(exec.agent)
         const modeLabel = `${MODES[mode].zh} / ${MODES[mode].en}`
+        const autonomyLabel = `${AUTONOMY_MODES[autonomy].zh} / ${AUTONOMY_MODES[autonomy].en}`
         const sessionId = exec.agent?.session?.id
 
         if (action === 'status') {
@@ -914,6 +976,8 @@ export function apply(ctx, config = {}) {
             ok: true,
             mode,
             modeLabel,
+            autonomy,
+            autonomyLabel,
             ...activity !== null ? { activity } : {},
             permission: {
               state: lease ? 'granted' : 'not-needed',
@@ -935,6 +999,8 @@ export function apply(ctx, config = {}) {
             ok: true,
             mode,
             modeLabel,
+            autonomy,
+            autonomyLabel,
             ...result.activity ? { activity: publicActivity(result.activity) } : {},
             permission: {
               state: 'granted',
@@ -948,6 +1014,8 @@ export function apply(ctx, config = {}) {
           ok: false,
           mode,
           modeLabel,
+          autonomy,
+          autonomyLabel,
           ...result.activity ? { activity: publicActivity(result.activity) } : {},
           permission: { state: 'denied', reason: result.denial?.reason ?? 'denied' },
           advice: `${result.denial?.reason ?? '前台不允许。'} 请改用后台方案；无法后台完成的部分跳过并在最终交付中说明。`,
@@ -1030,6 +1098,7 @@ export function apply(ctx, config = {}) {
         const sessionId = typeof request.sessionId === 'string' ? request.sessionId : ''
         const session = typeof sessionId === 'string' ? sessionsService()?.get(sessionId) : undefined
         const mode = effectiveModeForId(sessionId)
+        const autonomy = effectiveAutonomyForId(sessionId)
         const activity = samplesActivity(mode) ? publicActivity((await activityNow()).activity) : null
         const lease = activeLease(sessionId)
         let pending = busySessions.has(sessionId)
@@ -1040,6 +1109,7 @@ export function apply(ctx, config = {}) {
         }
         return okResult({
           mode,
+          autonomy,
           sessionId,
           revision: revisionForSessionId(sessionId),
           pending,
@@ -1049,7 +1119,8 @@ export function apply(ctx, config = {}) {
             ? { state: 'granted', kind: lease.kind, expiresInSeconds: Math.max(0, Math.round((lease.expiresAt - Date.now()) / 1000)) }
             : { state: 'none' },
           modes: MODE_IDS.map((id) => ({ id, zh: MODES[id].zh, en: MODES[id].en, summary: MODES[id].summaryZh })),
-          defaults: { mode: settings().defaultMode, idleThresholdSec: settings().idleThresholdSec },
+          autonomies: AUTONOMY_IDS.map((id) => ({ id, zh: AUTONOMY_MODES[id].zh, en: AUTONOMY_MODES[id].en, summary: AUTONOMY_MODES[id].summaryZh })),
+          defaults: { mode: settings().defaultMode, autonomy: settings().defaultAutonomy, idleThresholdSec: settings().idleThresholdSec },
         })
       }
       case 'set-mode': {
@@ -1084,11 +1155,34 @@ export function apply(ctx, config = {}) {
           pending,
         })
       }
+      case 'set-autonomy': {
+        const sessionId = typeof request.sessionId === 'string' ? request.sessionId : ''
+        if (sessionId.length === 0) return failResult('invalid-request', 'sessionId is required')
+        if (typeof request.autonomy !== 'string' || !AUTONOMY_IDS.includes(request.autonomy)) {
+          return failResult('invalid-request', 'unknown autonomy')
+        }
+        const session = sessionsService()?.get(sessionId)
+        if (session && isSubagentSession(session)) {
+          return failResult('subagent-inherits', '子 Agent 实时继承父会话自主模式，不能单独切换。')
+        }
+        const before = effectiveAutonomyForId(sessionId)
+        store.setSessionAutonomy(sessionId, request.autonomy, 'user')
+        const changed = before !== request.autonomy
+        // Autonomy is prompt-only: it never revokes a foreground lease, aborts a
+        // running tool, or bumps the execution-mode revision.
+        store.log({ decision: 'set-autonomy', session: shortId(sessionId), reason: request.autonomy, changed })
+        return okResult({
+          autonomy: request.autonomy,
+          revision: revisionForSessionId(sessionId),
+          pending: busySessions.has(sessionId),
+        })
+      }
       case 'settings':
         return okResult(settingsPayload())
       case 'save-settings': {
         const patch = request.settings && typeof request.settings === 'object' ? request.settings : {}
         const beforeDefault = settings().defaultMode
+        const beforeAutonomy = settings().defaultAutonomy
         const beforeModes = new Map()
         forEachLiveSession((session) => beforeModes.set(session.id, modeOfSession(session)))
         store.setSettings(patch)
@@ -1100,6 +1194,11 @@ export function apply(ctx, config = {}) {
             invalidateSessionTree(session.id, 'default-mode-changed')
           })
           store.log({ decision: 'default-mode-changed', reason: settings().defaultMode })
+        }
+        // A default autonomy change is prompt-only: it must not revoke leases or
+        // cancel running tools, so no revision/invalidation happens here.
+        if (settings().defaultAutonomy !== beforeAutonomy) {
+          store.log({ decision: 'default-autonomy-changed', reason: settings().defaultAutonomy })
         }
         syncHistorySampler()
         store.log({ decision: 'save-settings', reason: 'updated' })
@@ -1125,6 +1224,7 @@ export function apply(ctx, config = {}) {
     const value = settings()
     return {
       defaultMode: value.defaultMode,
+      defaultAutonomy: value.defaultAutonomy,
       idleThresholdSec: value.idleThresholdSec,
       activityWindowSec: value.activityWindowSec,
       protectGames: value.protectGames,
@@ -1136,6 +1236,7 @@ export function apply(ctx, config = {}) {
       singleForegroundLease: value.singleForegroundLease,
       settingsVersion: value.settingsVersion,
       modes: MODE_IDS.map((id) => ({ id, zh: MODES[id].zh, en: MODES[id].en, summary: MODES[id].summaryZh })),
+      autonomies: AUTONOMY_IDS.map((id) => ({ id, zh: AUTONOMY_MODES[id].zh, en: AUTONOMY_MODES[id].en, summary: AUTONOMY_MODES[id].summaryZh })),
     }
   }
 

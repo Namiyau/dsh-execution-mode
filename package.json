@@ -1,7 +1,7 @@
 {
   "name": "dsh-execution-mode",
-  "version": "0.1.6",
-  "description": "Per-session execution mode for DeepSeek Harness: live mode switching, five-level Windows activity awareness and task-suitability routing for background/foreground automation.",
+  "version": "0.2.0",
+  "description": "Execution & Autonomy Control for DeepSeek Harness: five execution modes plus four independent autonomy modes, live switching, Windows activity awareness and task-suitability routing.",
   "keywords": [
     "dsh",
     "deepseek-harness",

@@ -3,155 +3,140 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dsh-execution-mode banner</title>
+<title>dsh-execution-mode v0.2.0 banner</title>
 <style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; width: 1600px; height: 520px; overflow: hidden; background: #070b16; }
-  body { font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Yu Gothic UI", system-ui, sans-serif; color: #f4f7ff; -webkit-font-smoothing: antialiased; }
-  .banner { position: relative; width: 1600px; height: 520px; overflow: hidden;
-    background: radial-gradient(900px 520px at 8% 0%, #122049 0%, transparent 62%),
-                radial-gradient(760px 430px at 94% 10%, #0c2f35 0%, transparent 58%),
-                linear-gradient(135deg, #070b16 0%, #0a1020 55%, #070b16 100%); }
-  .grid { position: absolute; inset: 0; opacity: .5;
-    background-image: linear-gradient(rgba(130,155,220,.08) 1px, transparent 1px),
-                      linear-gradient(90deg, rgba(130,155,220,.08) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: linear-gradient(90deg, #000 0%, rgba(0,0,0,.35) 55%, transparent 88%); }
-  .glow { position: absolute; border-radius: 50%; filter: blur(2px); pointer-events: none; }
-  .g1 { width: 520px; height: 520px; left: -180px; top: -220px; background: rgba(91,124,250,.20); }
-  .g2 { width: 420px; height: 420px; right: 80px; top: -210px; background: rgba(47,191,143,.12); }
-  .g3 { width: 380px; height: 220px; left: 420px; bottom: -170px; background: rgba(91,124,250,.10); }
-  .left { position: absolute; left: 86px; top: 64px; width: 820px; z-index: 2; }
-  .eyebrow { display: inline-flex; align-items: center; gap: 9px; height: 30px; padding: 0 12px;
-    border: 1px solid rgba(120,150,255,.28); border-radius: 999px; background: rgba(91,124,250,.10);
-    color: #aebfff; font-size: 11px; font-weight: 600; letter-spacing: .13em; text-transform: uppercase; }
-  .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: #5b7cfa; box-shadow: 0 0 12px #5b7cfa; }
-  h1 { margin: 26px 0 0; font-size: 56px; line-height: 1.07; letter-spacing: -.035em; font-weight: 750; color: #f7f9ff; }
-  h1 .accent { background: linear-gradient(90deg, #a8b9ff 0%, #6f8cff 38%, #45d6a7 100%);
-    -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .sub { margin-top: 20px; font-size: 20px; line-height: 1.5; color: #a6b3cf; letter-spacing: .01em; }
-  .chips { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 30px; }
-  .chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px;
-    border: 1px solid rgba(150,170,220,.16); border-radius: 9px; background: rgba(255,255,255,.045);
-    color: #d7dff2; font-size: 12.5px; font-weight: 500; }
-  .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
-  .meta { position: absolute; left: 88px; bottom: 48px; display: flex; align-items: center; gap: 13px;
-    color: #7786a3; font-size: 12px; letter-spacing: .02em; z-index: 2; }
-  .meta b { color: #b8c5e0; font-weight: 600; }
-  .meta .sep { width: 1px; height: 12px; background: rgba(150,170,220,.22); }
-  .card { position: absolute; right: 96px; top: 90px; width: 520px; height: 340px; z-index: 3;
-    border-radius: 18px; padding: 18px 20px;
-    background: linear-gradient(180deg, rgba(17,26,47,.96) 0%, rgba(9,15,29,.98) 100%);
-    border: 1px solid rgba(126,151,210,.24);
-    box-shadow: 0 34px 80px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.05);
-    transform: rotate(-1.4deg); }
-  .card::before { content: ""; position: absolute; inset: -1px; border-radius: 19px; padding: 1px; pointer-events: none;
-    background: linear-gradient(135deg, rgba(111,140,255,.45), rgba(69,214,167,.12) 45%, transparent 70%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor; mask-composite: exclude; }
-  .card-head { display: flex; align-items: center; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid rgba(130,155,210,.14); }
-  .lights { display: flex; gap: 6px; }
-  .lights i { width: 8px; height: 8px; border-radius: 50%; display: block; }
-  .l1 { background: #ff6b76; } .l2 { background: #f6bd4c; } .l3 { background: #3ed598; }
-  .card-name { margin-left: 6px; font-family: Consolas, "Cascadia Code", monospace; font-size: 11px; color: #95a6c6; letter-spacing: .02em; }
-  .stale { margin-left: auto; padding: 3px 8px; border-radius: 999px; font-size: 9px; font-weight: 700; letter-spacing: .1em;
-    color: #ff8b95; background: rgba(255,92,108,.10); border: 1px solid rgba(255,92,108,.25); white-space: nowrap; }
-  .rows { padding-top: 8px; }
-  .row { display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: center;
-    padding: 10px 0; border-bottom: 1px solid rgba(130,155,210,.09); }
-  .row:last-child { border-bottom: 0; }
-  .k { font-size: 9.5px; color: #6f7f9f; letter-spacing: .12em; text-transform: uppercase; }
-  .v { font-family: Consolas, "Cascadia Code", monospace; font-size: 13px; color: #e6edff; }
-  .v .dim { color: #8797b7; }
-  .v .arrow { color: #5b7cfa; padding: 0 4px; }
-  .v .new { color: #4fe0ad; font-weight: 600; }
-  .v .red { color: #ff7f8a; }
-  .v .amber { color: #f6c35b; }
-  .v .tag { display: inline-block; margin-left: 7px; padding: 2px 6px; border-radius: 5px; font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
-    font-size: 9px; letter-spacing: .08em; color: #9fb2ff; background: rgba(91,124,250,.14); border: 1px solid rgba(91,124,250,.22); vertical-align: 1px; }
-  .v .tag.green { color: #63e6b6; background: rgba(47,191,143,.12); border-color: rgba(47,191,143,.22); }
-  .card-foot { position: absolute; left: 22px; right: 22px; bottom: 16px; display: flex; align-items: center; gap: 8px;
-    font-size: 10.5px; color: #7182a4; }
-  .card-foot .live { width: 6px; height: 6px; border-radius: 50%; background: #3ed598; box-shadow: 0 0 10px #3ed598; }
-  .card-foot b { color: #b9c7e5; font-weight: 600; }
-  .corner { position: absolute; right: 54px; bottom: 40px; color: #51617f; font-size: 10px; letter-spacing: .18em; text-transform: uppercase; z-index: 2; }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:1600px;height:520px;overflow:hidden;background:#070b16}
+  body{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei","Yu Gothic UI",system-ui,sans-serif;color:#f4f7ff;-webkit-font-smoothing:antialiased}
+  .banner{position:relative;width:1600px;height:520px;overflow:hidden;
+    background:radial-gradient(900px 520px at 6% 0%,#122049 0%,transparent 62%),
+               radial-gradient(760px 430px at 96% 8%,#0c2f35 0%,transparent 58%),
+               linear-gradient(135deg,#070b16 0%,#0a1020 55%,#070b16 100%)}
+  .grid{position:absolute;inset:0;opacity:.45;background-image:linear-gradient(rgba(130,155,220,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(130,155,220,.08) 1px,transparent 1px);background-size:44px 44px;mask-image:linear-gradient(90deg,#000 0%,rgba(0,0,0,.35) 55%,transparent 88%)}
+  .glow{position:absolute;border-radius:50%;filter:blur(2px);pointer-events:none}
+  .g1{width:520px;height:520px;left:-180px;top:-220px;background:rgba(91,124,250,.20)}
+  .g2{width:420px;height:420px;right:80px;top:-210px;background:rgba(47,191,143,.12)}
+  .left{position:absolute;left:86px;top:60px;width:830px;z-index:2}
+  .eyebrow{display:inline-flex;align-items:center;gap:9px;height:30px;padding:0 12px;border:1px solid rgba(120,150,255,.28);border-radius:999px;background:rgba(91,124,250,.10);color:#aebfff;font-size:11px;font-weight:600;letter-spacing:.13em;text-transform:uppercase}
+  .eyebrow i{width:6px;height:6px;border-radius:50%;background:#5b7cfa;box-shadow:0 0 12px #5b7cfa}
+  h1{margin:24px 0 0;font-size:54px;line-height:1.08;letter-spacing:-.035em;font-weight:750;color:#f7f9ff}
+  h1 .accent{background:linear-gradient(90deg,#a8b9ff 0%,#6f8cff 40%,#45d6a7 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{margin-top:18px;font-size:19px;line-height:1.5;color:#a6b3cf}
+  .groups{display:flex;gap:26px;margin-top:26px}
+  .group-title{font-size:10px;letter-spacing:.16em;color:#6f7f9f;text-transform:uppercase;margin-bottom:8px}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;max-width:390px}
+  .chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border:1px solid rgba(150,170,220,.16);border-radius:8px;background:rgba(255,255,255,.045);color:#d7dff2;font-size:12px;font-weight:500}
+  .chip i{width:6px;height:6px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
+  .meta{position:absolute;left:88px;bottom:44px;display:flex;align-items:center;gap:13px;color:#7786a3;font-size:12px;z-index:2}
+  .meta b{color:#b8c5e0;font-weight:600}
+  .meta .sep{width:1px;height:12px;background:rgba(150,170,220,.22)}
+  .panel{position:absolute;right:86px;top:92px;width:560px;z-index:3;border-radius:18px;padding:18px 20px;
+    background:linear-gradient(180deg,rgba(17,26,47,.96) 0%,rgba(9,15,29,.98) 100%);
+    border:1px solid rgba(126,151,210,.24);box-shadow:0 34px 80px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.05);transform:rotate(-1.2deg)}
+  .panel-head{display:flex;align-items:center;gap:8px;padding-bottom:12px;border-bottom:1px solid rgba(130,155,210,.14)}
+  .lights{display:flex;gap:6px}.lights i{width:8px;height:8px;border-radius:50%;display:block}
+  .l1{background:#ff6b76}.l2{background:#f6bd4c}.l3{background:#3ed598}
+  .panel-name{margin-left:6px;font-family:Consolas,"Cascadia Code",monospace;font-size:11px;color:#95a6c6}
+  .badge{margin-left:auto;padding:3px 8px;border-radius:999px;font-size:9px;font-weight:700;letter-spacing:.1em;color:#9fb2ff;background:rgba(91,124,250,.14);border:1px solid rgba(91,124,250,.22)}
+  .row{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid rgba(130,155,210,.09)}
+  .row:last-of-type{border-bottom:0}
+  .row-label{width:88px;font-size:10px;letter-spacing:.12em;color:#6f7f9f;text-transform:uppercase}
+  .btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(150,170,220,.18);font-size:13px;font-weight:600}
+  .btn .dot{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
+  .btn.exec{color:#ffd08a;--c:#f5a623}
+  .btn.auto{color:#8fe6c3;--c:#2fbf8f}
+  .arrow{color:#5b7cfa;font-size:14px;padding:0 2px}
+  .state{font-size:11px;color:#7f8fae}
+  .foot{display:flex;align-items:center;gap:8px;padding-top:12px;font-size:10.5px;color:#7182a4}
+  .foot .live{width:6px;height:6px;border-radius:50%;background:#3ed598;box-shadow:0 0 10px #3ed598}
+  .foot b{color:#b9c7e5;font-weight:600}
+  .corner{position:absolute;right:54px;bottom:38px;color:#51617f;font-size:10px;letter-spacing:.18em;text-transform:uppercase;z-index:2}
 </style>
 </head>
 <body>
   <div class="banner">
-    <div class="grid"></div>
-    <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+    <div class="grid"></div><div class="glow g1"></div><div class="glow g2"></div>
 
     <div class="left">
       <div class="eyebrow"><i></i><span id="eyebrow"></span></div>
       <h1 id="title"></h1>
       <div class="sub" id="sub"></div>
-      <div class="chips" id="chips"></div>
+      <div class="groups">
+        <div><div class="group-title" id="execLabel"></div><div class="chips" id="execChips"></div></div>
+        <div><div class="group-title" id="autoLabel"></div><div class="chips" id="autoChips"></div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="lights"><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>
+        <span class="panel-name">execution-mode / autonomy</span>
+        <span class="badge">2 AXES</span>
+      </div>
+      <div class="row">
+        <span class="row-label">Execution</span>
+        <span class="btn exec"><span class="dot"></span>后台优先</span>
+        <span class="state">where to work</span>
+      </div>
+      <div class="row">
+        <span class="row-label">Autonomy</span>
+        <span class="btn auto"><span class="dot"></span>你看着办</span>
+        <span class="state">how proactive</span>
+      </div>
+      <div class="row">
+        <span class="row-label">Independent</span>
+        <span class="state">切换自主模式不会撤销前台许可</span>
+      </div>
+      <div class="foot"><span class="live"></span><span>two buttons</span><span>·</span><b>5 × 4 = 20 combinations</b></div>
     </div>
 
     <div class="meta">
-      <b>v0.1.4</b><span class="sep"></span><span>Windows</span><span class="sep"></span>
-      <span>DSH 0.2.3-alpha.2</span><span class="sep"></span><span>MIT</span>
+      <b>v0.2.0</b><span class="sep"></span><span>Windows</span><span class="sep"></span>
+      <span>DSH 0.2.2+</span><span class="sep"></span><span>MIT</span>
     </div>
-
-    <div class="card">
-      <div class="card-head">
-        <div class="lights"><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>
-        <span class="card-name">execution-mode / modeRevision</span>
-        <span class="stale">STALE</span>
-      </div>
-      <div class="rows">
-        <div class="row"><span class="k">mode</span><span class="v">smart <span class="arrow">→</span> <span class="new">force-background</span></span></div>
-        <div class="row"><span class="k">mode revision</span><span class="v"><span class="dim">12</span> <span class="arrow">→</span> <span class="new">13</span> <span class="tag">live switch</span></span></div>
-        <div class="row"><span class="k">old grant</span><span class="v"><span class="red">revoked</span> <span class="tag" style="color:#ff9aa3;background:rgba(255,92,108,.10);border-color:rgba(255,92,108,.22)">no re-grant</span></span></div>
-        <div class="row"><span class="k">queued asks</span><span class="v"><span class="amber">invalidated</span> <span class="tag" style="color:#f6c35b;background:rgba(246,195,91,.10);border-color:rgba(246,195,91,.22)">stale</span></span></div>
-        <div class="row"><span class="k">next tool call</span><span class="v">background only <span class="tag green">safe boundary</span></span></div>
-      </div>
-      <div class="card-foot"><span class="live"></span><span>agent still running</span><span class="sep" style="width:1px;height:10px;background:rgba(150,170,220,.2)"></span><b>no restart</b></div>
-    </div>
-
     <div class="corner">DEEPSEEK HARNESS · PLUGIN</div>
   </div>
 
 <script>
   const COPY = {
     zh: {
-      eyebrow: 'DEEPSEEK HARNESS · 执行模式插件',
-      title: '思考不中断，<br><span class="accent">模式随时换。</span>',
-      sub: '五种执行模式 · 会话内实时切换 · 旧确认与临时许可立即失效',
-      chips: [
-        ['#8b98ad', '随意'], ['#5b7cfa', '智能'], ['#f5a623', '前台'],
-        ['#2fbf8f', '后台优先'], ['#ff5c6c', '强制后台'],
-      ],
+      eyebrow: 'DEEPSEEK HARNESS · EXECUTION & AUTONOMY',
+      title: '该在哪干，<span class="accent">就在哪干。</span><br>能自己干，<span class="accent">就别一直问。</span>',
+      sub: '五种执行方式 × 四种自主模式 · 两个按钮，互不干涉',
+      execLabel: '执行方式 · WHERE',
+      autoLabel: '自主模式 · HOW',
+      exec: [['#8b98ad','随意'],['#5b7cfa','智能'],['#f5a623','前台'],['#2fbf8f','后台优先'],['#ff5c6c','强制后台']],
+      auto: [['#8b98ad','原生'],['#3b82f6','商量着来'],['#2fbf8f','你看着办'],['#f5a623','我是智障']],
     },
     en: {
-      eyebrow: 'DEEPSEEK HARNESS · EXECUTION MODE PLUGIN',
-      title: 'Switch modes.<br><span class="accent">Keep working.</span>',
-      sub: 'Five execution modes · Live switching · Stale grants invalidated',
-      chips: [
-        ['#8b98ad', 'Casual'], ['#5b7cfa', 'Smart'], ['#f5a623', 'Foreground'],
-        ['#2fbf8f', 'Background first'], ['#ff5c6c', 'Force background'],
-      ],
+      eyebrow: 'DEEPSEEK HARNESS · EXECUTION & AUTONOMY',
+      title: 'Work where it belongs.<br><span class="accent">Ask less. Ship more.</span>',
+      sub: 'Five execution modes × four autonomy modes · two independent buttons',
+      execLabel: 'EXECUTION · WHERE',
+      autoLabel: 'AUTONOMY · HOW',
+      exec: [['#8b98ad','Casual'],['#5b7cfa','Smart'],['#f5a623','Foreground'],['#2fbf8f','Background first'],['#ff5c6c','Force background']],
+      auto: [['#8b98ad','Native'],['#3b82f6','Collaborative'],['#2fbf8f','Your Call'],['#f5a623','Autopilot']],
     },
     ja: {
-      eyebrow: 'DEEPSEEK HARNESS · 実行モードプラグイン',
-      title: '考え続けたまま、<br><span class="accent">モードを切り替える。</span>',
-      sub: '5 つの実行モード · セッション内で即時切替 · 古い許可は自動失効',
-      chips: [
-        ['#8b98ad', 'カジュアル'], ['#5b7cfa', 'スマート'], ['#f5a623', 'フォアグラウンド'],
-        ['#2fbf8f', 'バックグラウンド優先'], ['#ff5c6c', '強制バックグラウンド'],
-      ],
+      eyebrow: 'DEEPSEEK HARNESS · EXECUTION & AUTONOMY',
+      title: 'やる場所で、<span class="accent">やる。</span><br>自分でできるなら、<span class="accent">聞きすぎない。</span>',
+      sub: '5 つの実行モード × 4 つの自律モード · 2 つの独立ボタン',
+      execLabel: '実行 · WHERE',
+      autoLabel: '自律 · HOW',
+      exec: [['#8b98ad','カジュアル'],['#5b7cfa','スマート'],['#f5a623','フォアグラウンド'],['#2fbf8f','バックグラウンド優先'],['#ff5c6c','強制バックグラウンド']],
+      auto: [['#8b98ad','ネイティブ'],['#3b82f6','相談しながら'],['#2fbf8f','任せる'],['#f5a623','オートパイロット']],
     },
   };
   const lang = new URLSearchParams(location.search).get('lang') || 'zh';
-  const copy = COPY[lang] || COPY.zh;
+  const c = COPY[lang] || COPY.zh;
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
-  document.getElementById('eyebrow').textContent = copy.eyebrow;
-  document.getElementById('title').innerHTML = copy.title;
-  document.getElementById('sub').textContent = copy.sub;
-  document.getElementById('chips').innerHTML = copy.chips
-    .map(([color, label]) => `<span class="chip"><i style="--c:${color}"></i>${label}</span>`)
-    .join('');
+  document.getElementById('eyebrow').textContent = c.eyebrow;
+  document.getElementById('title').innerHTML = c.title;
+  document.getElementById('sub').textContent = c.sub;
+  document.getElementById('execLabel').textContent = c.execLabel;
+  document.getElementById('autoLabel').textContent = c.autoLabel;
+  document.getElementById('execChips').innerHTML = c.exec.map(([color,label]) => `<span class="chip"><i style="--c:${color}"></i>${label}</span>`).join('');
+  document.getElementById('autoChips').innerHTML = c.auto.map(([color,label]) => `<span class="chip"><i style="--c:${color}"></i>${label}</span>`).join('');
 </script>
 </body>
 </html>

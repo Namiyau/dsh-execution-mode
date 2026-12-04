@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-execution-mode'
     const CHANNEL = '/dsh-execution-mode'
     const MODE_IDS = ['casual', 'smart', 'foreground', 'background-first', 'force-background']
+    const AUTONOMY_IDS = ['native', 'collaborative', 'your-call', 'autopilot']
 
     const ZH = {
       'mode.casual': '随意',
@@ -38,6 +39,20 @@ window.__ModuleLoader__.load({
       'menu.loading': '正在读取活动状态…',
       'menu.syncFailed': '模式未保存，已回退到上一次状态。',
       'menu.inherited': '子 Agent 实时继承父会话模式，不能单独切换。',
+      'autonomy.native': '原生',
+      'autonomy.collaborative': '商量着来',
+      'autonomy.your-call': '你看着办',
+      'autonomy.autopilot': '我是智障',
+      'adesc.native': '不干预 DSH 原有的提问策略。',
+      'adesc.collaborative': '允许有价值的需求讨论和重要设计决策；禁止无意义的流程性审批。',
+      'adesc.your-call': '普通技术决策自主处理，仅真正必要时询问。',
+      'adesc.autopilot': '面向无人值守：最大程度自主推进，非关键阻塞跳过并继续其他工作。',
+      'amenu.title': '自主模式',
+      'amenu.hint': '独立于执行方式：只影响提问与推进方式，不改变前台许可。',
+      'amenu.inherited': '子 Agent 实时继承父会话自主模式，不能单独切换。',
+      'amenu.syncFailed': '自主模式未保存，已回退到上一次状态。',
+      'settings.defaultAutonomy': '新会话默认自主模式',
+      'settings.autonomyHint': '执行方式决定“在哪干”，自主模式决定“多主动”。随意 + 原生 = 完全恢复插件无干预。',
       'switch.effective': '已生效',
       'switch.pending': '等待当前动作结束…',
       'switch.failed': '切换失败',
@@ -101,6 +116,20 @@ window.__ModuleLoader__.load({
       'menu.loading': 'Reading activity…',
       'menu.syncFailed': 'Mode not saved; reverted to the previous state.',
       'menu.inherited': 'Subagents inherit the parent session mode live and cannot switch it.',
+      'autonomy.native': 'Native',
+      'autonomy.collaborative': 'Collaborative',
+      'autonomy.your-call': 'Your Call',
+      'autonomy.autopilot': 'Autopilot',
+      'adesc.native': 'Leave DSH question policy untouched.',
+      'adesc.collaborative': 'Allow valuable requirement discussion and important design decisions; forbid process approvals.',
+      'adesc.your-call': 'Decide ordinary technical questions autonomously; ask only when truly necessary.',
+      'adesc.autopilot': 'Unattended: push forward autonomously; skip non-critical blockers and continue.',
+      'amenu.title': 'Autonomy',
+      'amenu.hint': 'Independent of the execution mode: changes how the agent asks and proceeds, never the foreground permit.',
+      'amenu.inherited': 'Subagents inherit the parent autonomy live and cannot switch it.',
+      'amenu.syncFailed': 'Autonomy not saved; reverted to the previous state.',
+      'settings.defaultAutonomy': 'Default autonomy for new sessions',
+      'settings.autonomyHint': 'Execution decides where to work; autonomy decides how proactive to be. Casual + Native restores the untouched plugin state.',
       'switch.effective': 'Applied',
       'switch.pending': 'Waiting for the current action to finish…',
       'switch.failed': 'Switch failed',
@@ -166,6 +195,11 @@ window.__ModuleLoader__.load({
 .dem-trigger[data-mode="foreground"],.dem-item[data-mode="foreground"]{--dem-accent:var(--dsw-static-amber-500)}
 .dem-trigger[data-mode="background-first"],.dem-item[data-mode="background-first"]{--dem-accent:var(--dsw-static-green-500)}
 .dem-trigger[data-mode="force-background"],.dem-item[data-mode="force-background"]{--dem-accent:var(--dsw-static-red-500)}
+.dem-trigger[data-autonomy="native"],.dem-item[data-autonomy="native"]{--dem-accent:var(--dsw-static-neutral-500)}
+.dem-trigger[data-autonomy="collaborative"],.dem-item[data-autonomy="collaborative"]{--dem-accent:var(--dsw-static-blue-400)}
+.dem-trigger[data-autonomy="your-call"],.dem-item[data-autonomy="your-call"]{--dem-accent:var(--dsw-static-green-500)}
+.dem-trigger[data-autonomy="autopilot"],.dem-item[data-autonomy="autopilot"]{--dem-accent:var(--dsw-static-amber-500)}
+.dem-autonomy-hint{margin:0 6px 4px;padding:4px 10px 2px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary)}
 .dem-menu{position:fixed;z-index:2147483000;box-sizing:border-box;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:6px;box-shadow:0 12px 32px var(--dsw-alias-bg-mask-2)}
 .dem-menu-head{padding:6px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary)}
 .dem-item{display:grid;grid-template-columns:18px 1fr;gap:8px;align-items:start;width:100%;box-sizing:border-box;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;cursor:pointer}
@@ -221,6 +255,10 @@ window.__ModuleLoader__.load({
       foreground: 'M2 3.2h12v7.4H8.9v1.7h2.2v1.5H4.9v-1.5h2.2v-1.7H2V3.2zm1.5 1.5v4.4h9V4.7h-9z',
       'background-first': 'M8 1.6l1 2.4 2.4 1-2.4 1-.4 1-.6-1-2.4-1 2.4-1L8 1.6z M4.2 6.8h7.6a1 1 0 011 1v4.4a1 1 0 01-1 1H4.2a1 1 0 01-1-1V7.8a1 1 0 011-1zm0 1.4v3.6h7.6V8.2H4.2z',
       'force-background': 'M8 1.6l5 1.8v4.1c0 3-2.1 5.3-5 6.3-2.9-1-5-3.3-5-6.3V3.4l5-1.8zm0 1.6L4.5 4.3v3.2c0 2.2 1.5 3.9 3.5 4.8 2-.9 3.5-2.6 3.5-4.8V4.3L8 3.2z M5.6 5.6h4.8v1.2H5.6V5.6z',
+      native: 'M8 2.2a5.8 5.8 0 100 11.6A5.8 5.8 0 008 2.2zm0 1.7a4.1 4.1 0 110 8.2 4.1 4.1 0 010-8.2zm0 2.4a1.7 1.7 0 100 3.4 1.7 1.7 0 000-3.4z',
+      collaborative: 'M2.2 2.8h7.4a.9.9 0 01.9.9v4a.9.9 0 01-.9.9H5.4L3.2 10.8V8.6h-1a.9.9 0 01-.9-.9v-4a.9.9 0 01.9-.9zm8.6 2.4h2.1a.9.9 0 01.9.9v3.6a.9.9 0 01-.9.9h-.7v1.9l-2-1.9H7.2a.9.9 0 01-.9-.9v-.9h4.5V5.2z',
+      'your-call': 'M2.2 13.4l1.1-3.4 6-6 2.3 2.3-6 6-3.4 1.1zm8.1-9.8l1.4-1.4 2.3 2.3-1.4 1.4-2.3-2.3z',
+      autopilot: 'M8 1.6c2.1 1.3 3.4 3.6 3.4 6.1l-1.7 1.7H6.3L4.6 7.7c0-2.5 1.3-4.8 3.4-6.1zM6.3 10.6h3.4L8 13.4l-1.7-2.8zM3.2 8.2l1.3 1.3-1.9 1.9-.7-2.5 1.3-.7zm9.6 0l1.3.7-.7 2.5-1.9-1.9 1.3-1.3z',
     }
 
     function Icon({ name, size = 14 }) {
@@ -562,6 +600,173 @@ window.__ModuleLoader__.load({
       }
 
       /* ------------------------------------------------------------ */
+      /* Autonomy selector                                            */
+      /* ------------------------------------------------------------ */
+
+      function AutonomyControl(props) {
+        const t = typeof props.t === 'function' ? props.t : translate
+        const sessionId = props.sessionId
+        const [state, setState, rpcFailed, refresh] = useExecutionState(sessionId)
+        const [syncError, setSyncError] = useState('')
+        const [switchState, setSwitchState] = useState('idle')
+        const [switchNote, setSwitchNote] = useState('')
+        const [open, setOpen] = useState(false)
+        const [placement, setPlacement] = useState(null)
+        const triggerRef = useRef(null)
+        const menuRef = useRef(null)
+        const autonomy = state?.autonomy ?? 'your-call'
+        const inherited = state?.inherited === true
+        const label = t(`autonomy.${autonomy}`)
+
+        const place = useCallback(() => {
+          const node = triggerRef.current
+          if (!node) return
+          const rect = node.getBoundingClientRect()
+          const width = 340
+          const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
+          const bottom = Math.max(8, Math.min(window.innerHeight - rect.top + 6, window.innerHeight - 12))
+          setPlacement({ left, bottom, width })
+        }, [])
+
+        useEffect(() => {
+          if (!open) return undefined
+          place()
+          const onKey = (event) => {
+            if (event.key === 'Escape') setOpen(false)
+          }
+          const onPointer = (event) => {
+            if (menuRef.current?.contains(event.target)) return
+            if (triggerRef.current?.contains(event.target)) return
+            setOpen(false)
+          }
+          const onScroll = () => setOpen(false)
+          document.addEventListener('keydown', onKey, true)
+          document.addEventListener('mousedown', onPointer, true)
+          window.addEventListener('resize', place)
+          window.addEventListener('scroll', onScroll, true)
+          return () => {
+            document.removeEventListener('keydown', onKey, true)
+            document.removeEventListener('mousedown', onPointer, true)
+            window.removeEventListener('resize', place)
+            window.removeEventListener('scroll', onScroll, true)
+          }
+        }, [open, place])
+
+        useEffect(() => {
+          if (open) refresh()
+        }, [open, refresh])
+
+        useEffect(() => {
+          setSwitchState('idle')
+          setSwitchNote('')
+        }, [sessionId])
+
+        useEffect(() => {
+          if (switchState !== 'effective') return undefined
+          const timer = setTimeout(() => {
+            setSwitchState('idle')
+            setSwitchNote('')
+          }, 1800)
+          return () => clearTimeout(timer)
+        }, [switchState])
+
+        const choose = (id) => {
+          setOpen(false)
+          if (!sessionId) return
+          if (inherited) {
+            setSwitchState('failed')
+            setSwitchNote(t('amenu.inherited'))
+            setSyncError(t('amenu.inherited'))
+            return
+          }
+          const previous = autonomy
+          setSyncError('')
+          setSwitchState('pending')
+          setSwitchNote(t('switch.pending'))
+          setState((current) => (current ? { ...current, autonomy: id } : current))
+          rpcCall('set-autonomy', { sessionId, autonomy: id }).then((value) => {
+            if (value && value.autonomy === id) {
+              setSwitchState('effective')
+              setSwitchNote(t('switch.effective'))
+              refresh()
+              return
+            }
+            setState((current) => (current ? { ...current, autonomy: previous } : current))
+            setSwitchState('failed')
+            setSwitchNote(`${t('switch.failed')}${lastRpcError ? `: ${lastRpcError}` : ''}`)
+            setSyncError(`${t('amenu.syncFailed')}${lastRpcError ? ` (${lastRpcError})` : ''}`)
+            refresh()
+          })
+        }
+
+        const menuBody = open && placement ? h('div', {
+          ref: menuRef,
+          className: 'dem-menu',
+          role: 'menu',
+          'aria-label': t('amenu.title'),
+          style: { left: placement.left, bottom: placement.bottom, width: placement.width },
+          'data-dsh-execution-mode': 'autonomy-menu',
+        },
+        h('div', { className: 'dem-menu-head' }, t('amenu.title')),
+        h('div', { className: 'dem-autonomy-hint' }, t('amenu.hint')),
+        syncError
+          ? h('div', { className: 'dem-live dem-error' }, h('span', { className: 'dem-live-text' }, syncError))
+          : null,
+        inherited
+          ? h('div', { className: 'dem-live' }, h('span', { className: 'dem-live-text' }, t('amenu.inherited')))
+          : null,
+        switchState !== 'idle' && switchNote
+          ? h('div', { className: `dem-switch-row dem-switch-${switchState}` }, switchNote)
+          : null,
+        AUTONOMY_IDS.map((id) => h('button', {
+          key: id,
+          type: 'button',
+          role: 'menuitemradio',
+          'aria-checked': autonomy === id,
+          'aria-disabled': inherited ? 'true' : undefined,
+          disabled: inherited,
+          className: 'dem-item',
+          'data-autonomy': id,
+          'data-selected': autonomy === id ? 'true' : 'false',
+          onClick: () => choose(id),
+        },
+        h('span', { className: 'dem-item-icon' }, h(Icon, { name: id, size: 15 })),
+        h('span', {},
+          h('span', { className: 'dem-item-title' }, t(`autonomy.${id}`)),
+          h('span', { className: 'dem-item-desc' }, t(`adesc.${id}`)),
+        ))),
+        ) : null
+        const menu = menuBody ? ReactDOM.createPortal(menuBody, document.body) : null
+        const switchGlyph = switchState === 'pending' ? '…' : switchState === 'effective' ? '✓' : switchState === 'failed' ? '!' : ''
+
+        return h(React.Fragment, {},
+          h('button', {
+            ref: triggerRef,
+            type: 'button',
+            className: 'dem-trigger',
+            'data-active': autonomy === 'native' ? 'false' : 'true',
+            'data-autonomy': autonomy,
+            'data-switch': switchState,
+            'data-dsh-execution-mode': 'autonomy-trigger',
+            'aria-haspopup': 'menu',
+            'aria-expanded': open ? 'true' : 'false',
+            title: [syncError, switchNote].filter(Boolean).length > 0
+              ? `${t('amenu.title')}：${label} · ${[syncError, switchNote].filter(Boolean).join(' · ')}`
+              : `${t('amenu.title')}：${label}`,
+            onClick: () => { if (!open) place(); setOpen((value) => !value) },
+          },
+          h('span', { className: 'dem-glyph' }, h(Icon, { name: autonomy })),
+          h('span', { className: 'dem-label' }, label),
+          switchGlyph
+            ? h('span', { className: 'dem-switch-badge', 'data-state': switchState, title: switchNote }, switchGlyph)
+            : null,
+          h('span', { className: 'dem-caret' }, '▾'),
+          ),
+          menu,
+        )
+      }
+
+      /* ------------------------------------------------------------ */
       /* Settings page                                                */
       /* ------------------------------------------------------------ */
 
@@ -631,6 +836,7 @@ window.__ModuleLoader__.load({
           rpcCall('save-settings', {
             settings: {
               defaultMode: settings.defaultMode,
+              defaultAutonomy: settings.defaultAutonomy,
               idleThresholdSec: Number(settings.idleThresholdSec),
               protectGames: settings.protectGames,
               protectVideo: settings.protectVideo,
@@ -686,6 +892,17 @@ window.__ModuleLoader__.load({
                 value: settings.defaultMode,
                 onChange: (event) => patch({ defaultMode: event.target.value }),
               }, MODE_IDS.map((id) => h('option', { key: id, value: id }, t(`mode.${id}`)))),
+            ),
+            h('div', { className: 'dem-row' },
+              h('div', {},
+                h('div', { className: 'dem-row-label' }, t('settings.defaultAutonomy')),
+                h('div', { className: 'dem-row-hint' }, t('settings.autonomyHint')),
+              ),
+              h('select', {
+                className: 'dem-control',
+                value: settings.defaultAutonomy ?? 'your-call',
+                onChange: (event) => patch({ defaultAutonomy: event.target.value }),
+              }, AUTONOMY_IDS.map((id) => h('option', { key: id, value: id }, t(`autonomy.${id}`)))),
             ),
             h('div', { className: 'dem-row' },
               h('div', {},
@@ -790,7 +1007,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return { ModeControl, SettingsSection, translate }
+      return { ModeControl, AutonomyControl, SettingsSection, translate }
     }
 
     return {
@@ -813,6 +1030,13 @@ window.__ModuleLoader__.load({
           order: 40,
           locale: NS,
         }, client.ModeControl))
+
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left',
+          id: 'execution-autonomy',
+          order: 41,
+          locale: NS,
+        }, client.AutonomyControl))
 
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',

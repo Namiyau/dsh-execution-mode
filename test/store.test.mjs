@@ -18,7 +18,7 @@ test('store persists settings, typed session overrides and a bounded log', () =>
   store.setSessionMode('session-a', 'force-background', 'user')
   store.setSessionMode('session-b', 'smart', 'inherit')
   assert.equal(store.sessionMode('session-a'), 'force-background')
-  assert.deepEqual(store.sessionOverride('session-b'), { mode: 'smart', source: 'inherit' })
+  assert.deepEqual(store.sessionOverride('session-b'), { mode: 'smart', source: 'inherit', autonomy: 'your-call', autonomySource: 'user' })
   assert.equal(store.sessionMode('missing'), undefined)
 
   store.setSettings({ idleThresholdSec: 30 })
@@ -56,8 +56,10 @@ test('store migrates v0.1.2 string sessions and the 60s default', () => {
   }), 'utf8')
   const store = createStore({})
   assert.equal(store.settings.idleThresholdSec, 15)
-  assert.equal(store.settings.settingsVersion, 2)
-  assert.deepEqual(store.sessionOverride('old'), { mode: 'foreground', source: 'user' })
+  assert.equal(store.settings.settingsVersion, 3)
+  assert.equal(store.settings.defaultAutonomy, 'your-call')
+  assert.equal(store.sessionAutonomy('old'), 'collaborative')
+  assert.deepEqual(store.sessionOverride('old'), { mode: 'foreground', source: 'user', autonomy: 'collaborative', autonomySource: 'migrate' })
   store.dispose()
 })
 
