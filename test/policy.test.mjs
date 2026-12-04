@@ -296,6 +296,46 @@ test('prompt: task-suitability routing, no blanket Yu-tao-Li preference', () => 
   for (const mode of MODE_IDS.filter((id) => id !== 'casual')) assert.ok(buildPrompt(mode).includes('工具选择'))
 })
 
+test('autonomy rules: no process-approval loops, mode-specific emphasis', () => {
+  assert.equal(buildPrompt('casual'), '', 'casual stays fully transparent')
+  const managed = MODE_IDS.filter((id) => id !== 'casual')
+  for (const mode of managed) {
+    const prompt = buildPrompt(mode)
+    assert.ok(prompt.includes('## 自主执行'), `${mode} carries the shared autonomy block`)
+    assert.ok(prompt.includes('简单任务直接执行'), `${mode} skips the design flow for simple tasks`)
+    assert.ok(prompt.includes('复杂任务自行设计、规划并实施'), `${mode} plans and implements autonomously`)
+    assert.ok(prompt.includes('是否批准设计'), `${mode} forbids design-approval questions`)
+    assert.ok(prompt.includes('是否批准计划'), `${mode} forbids plan-approval questions`)
+    assert.ok(prompt.includes('是否继续下一阶段'), `${mode} forbids phase-approval questions`)
+    assert.ok(prompt.includes('普通技术决策'), `${mode} decides ordinary technical questions`)
+    assert.ok(prompt.includes('不绕过 DSH 的安全审批'), `${mode} never bypasses DSH approvals`)
+    assert.ok(prompt.includes('不伪造用户回答或授权'), `${mode} never fakes consent`)
+    assert.ok(prompt.includes('先讨论'), `${mode} honours an explicit discuss-first request`)
+  }
+
+  const smart = buildPrompt('smart')
+  assert.ok(smart.includes('用户不活跃时尽量自主推进'))
+  assert.ok(smart.includes('重要设计偏好'))
+  assert.ok(smart.includes('该确认只针对真实屏幕/键鼠占用，不代表设计或计划审批'))
+
+  const foreground = buildPrompt('foreground')
+  assert.ok(foreground.includes('重要设计偏好'))
+  assert.ok(foreground.includes('禁止反复进行流程性审批'))
+  assert.ok(foreground.includes('直接放行，不额外询问'))
+  assert.ok(!foreground.includes('自动请求用户确认'))
+
+  const backgroundFirst = buildPrompt('background-first')
+  assert.ok(backgroundFirst.includes('高度自主'))
+  assert.ok(backgroundFirst.includes('仅在真正必要时询问'))
+  assert.ok(backgroundFirst.includes('请求本次许可'))
+
+  const force = buildPrompt('force-background')
+  assert.ok(force.includes('无人值守'))
+  assert.ok(force.includes('合理假设'))
+  assert.ok(force.includes('跳过并继续'))
+  assert.ok(force.includes('不存在前台确认'))
+})
+
 test('normalize helpers', () => {
   assert.equal(normalizeMode('smart'), 'smart')
   assert.equal(normalizeMode('nope'), 'casual')

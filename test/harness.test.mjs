@@ -358,11 +358,18 @@ test('live mode switch applies to the next call and the next prompt assembly', a
   assert.equal(switched.result.value.pending, false)
   decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
-  assert.ok(env.registrations.sections[0].text({ session }).includes('前台'))
+  const foregroundPrompt = env.registrations.sections[0].text({ session })
+  assert.ok(foregroundPrompt.includes('前台'))
+  assert.ok(foregroundPrompt.includes('自主执行'))
+  assert.ok(foregroundPrompt.includes('重要设计偏好'))
+  assert.ok(foregroundPrompt.includes('禁止反复进行流程性审批'))
 
   await callRoute(env.route, 'set-mode', { sessionId: 'live', mode: 'force-background' })
   decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
   assert.equal(decision.kind, 'deny')
+  const forcedPrompt = env.registrations.sections[0].text({ session })
+  assert.ok(forcedPrompt.includes('无人值守'))
+  assert.ok(forcedPrompt.includes('跳过并继续'))
 })
 
 test('modeRevision invalidates an open confirmation and prevents an old grant', async (t) => {
@@ -442,7 +449,10 @@ test('subagents inherit live and cannot switch their own mode', async (t) => {
   await callRoute(env.route, 'set-mode', { sessionId: 'parent', mode: 'force-background' })
   state = await callRoute(env.route, 'state', { sessionId: 'child' })
   assert.equal(state.result.value.mode, 'force-background')
-  assert.ok(env.registrations.sections[0].text({ session: child }).includes('强制后台'))
+  const childPrompt = env.registrations.sections[0].text({ session: child })
+  assert.ok(childPrompt.includes('强制后台'))
+  assert.ok(childPrompt.includes('自主执行'))
+  assert.ok(childPrompt.includes('无人值守'))
 
   // A parent change revokes a child foreground lease held before it.
   await callRoute(env.route, 'set-mode', { sessionId: 'parent', mode: 'foreground' })

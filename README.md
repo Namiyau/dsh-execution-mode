@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.1.5-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.1.6-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-66%2F66-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-67%2F67-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5">下载</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.6">下载</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/TEST-REPORT.md">测试报告</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/CHANGELOG.md">更新日志</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">反馈</a>
@@ -52,7 +52,7 @@ Agent 一旦开始调用浏览器或桌面工具，就很容易陷入两个极�
 | 🧭 | **任务适用性路由** | 新建标签页、已有标签页、项目测试、Windows 后台、前台协作分别选择更合适的工具 |
 | 👥 | **子 Agent 严格继承** | depth > 0 的子会话实时跟随父会话；父会话切换会主动撤销子许可；Fork 保持独立 |
 | 🪟 | **Windows 活动感知** | 空闲 / 轻度 / 持续活跃 / 高干扰 / 未知五级；不截屏、不读键、不记录窗口标题 |
-| 🧪 | **可复现测试** | 66 项回归测试，含 React/jsdom 交互用例；真实 DSH Schema 校验与打包验证 |
+| 🧪 | **可复现测试** | 67 项回归测试，含 React/jsdom 交互用例；真实 DSH Schema 校验与打包验证 |
 
 ## 五种模式
 
@@ -87,6 +87,28 @@ Agent 一旦开始调用浏览器或桌面工具，就很容易陷入两个极�
 ```
 
 按钮会给出简洁反馈：`…` 等待当前动作结束、`✓` 已生效、`!` 切换失败并回退到 Host 确认值。不响应取消的工具不会被强制杀死；插件只停止后续前台派发并释放许可。
+
+## 自主执行策略（v0.1.6）
+
+五种模式共用一套自主执行原则，通过动态提示词注入；**随意模式不注入任何内容**。
+
+- 简单任务直接执行，不强行进入设计、计划或逐项评审流程。
+- 复杂任务自主设计、规划并实施，不等待用户逐项批准。
+- 禁止询问“是否批准设计 / 计划 / 开始执行 / 继续下一阶段”，也不把它们包装成选项。
+- 普通技术决策自行判断；出错自行排查、修复、尝试替代方案。
+- 非关键不确定性合理假设推进，交付时说明；局部受阻时跳过并继续其他工作。
+- 只在缺少必要信息、必须人工授权、重大不可逆风险或确实无法继续时询问。
+- 用户明确“先讨论 / 暂不实施 / 等我确认”时严格遵守。
+- 不绕过 DSH 安全审批，不伪造用户回答或授权；`ask_user_question` 保持可用，只减少无意义提问。
+
+| 模式 | 自主侧重 |
+| --- | --- |
+| 智能 | 按任务复杂度、决策重要性、用户活跃度调整；用户不活跃时尽量自主推进 |
+| 前台 | 允许重要设计偏好、视觉/体验取舍、必须本人操作的协作；禁止流程性审批 |
+| 后台优先 | 技术方案、实现顺序、测试与修复自行决定；前台确认规则不变 |
+| 强制后台 | 面向无人值守：自主分析、规划、开发、测试、排错、修复、交付；受阻跳过并汇总 |
+
+> 前台确认只针对真实屏幕/键鼠占用，**不是**设计或计划审批。v0.1.6 起该描述按模式生成，与实际行为一致。
 
 ## 智能模式如何判断
 
@@ -143,7 +165,7 @@ Agent 一旦开始调用浏览器或桌面工具，就很容易陷入两个极�
 
 ### 从 Release 安装（推荐）
 
-1. 打开 [v0.1.5 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5)，下载 `dsh-execution-mode-0.1.5.tgz`，解压到任意目录。
+1. 打开 [v0.1.6 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.6)，下载 `dsh-execution-mode-0.1.6.tgz`，解压到任意目录。
 2. 在 DeepSeek Harness 打开 **设置 → 插件 → 添加插件**，选择解压后的目录。
 3. 新建会话，输入框左侧应出现执行模式按钮；设置中出现「执行模式」。
 
@@ -193,7 +215,7 @@ npm test
 npm run probe
 ```
 
-- 66 项回归测试：`npm test`；UI 用例需要 React 19 + jsdom，通过 `DEM_RENDER_DIR` 指向临时目录。
+- 67 项回归测试：`npm test`；UI 用例需要 React 19 + jsdom，通过 `DEM_RENDER_DIR` 指向临时目录。
 - 实时活动采样：`npm run probe`。
 - 详细用例与实测 / 模拟 / 未验证边界见 [TEST-REPORT.md](TEST-REPORT.md)。
 - 版本变更见 [CHANGELOG.md](CHANGELOG.md)。
@@ -209,7 +231,7 @@ dsh-execution-mode/
 ├─ scripts/activity.ps1  Windows 原生活动采样
 ├─ locale/               插件页中英文案
 ├─ docs/                 Banner、界面示意、预览源文件
-├─ test/                 66 项回归测试与实时采样脚本
+├─ test/                 67 项回归测试与实时采样脚本
 ├─ CHANGELOG.md
 └─ TEST-REPORT.md
 ```

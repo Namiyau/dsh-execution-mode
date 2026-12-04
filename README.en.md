@@ -14,15 +14,15 @@ Switch between background and foreground strategies safely while the agent is th
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.1.5-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.1.6-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-66%2F66-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-67%2F67-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5">Download</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.6">Download</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/TEST-REPORT.md">Test report</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">Issues</a>
@@ -52,7 +52,7 @@ Once an agent starts using browser or desktop tools, it tends to fall into one o
 | 🧭 | **Task-suitability routing** | New tabs, existing tabs, project tests, Windows background and foreground collaboration each pick the better tool |
 | 👥 | **Strict subagent inheritance** | Sessions with depth > 0 follow the parent live; a parent switch revokes child grants; forks stay independent |
 | 🪟 | **Windows activity awareness** | Idle / light / active / high / unknown; no screenshots, keystrokes or window titles |
-| 🧪 | **Reproducible tests** | 66 regression tests, including React/jsdom interaction tests; real DSH schema and packaged-apply checks |
+| 🧪 | **Reproducible tests** | 67 regression tests, including React/jsdom interaction tests; real DSH schema and packaged-apply checks |
 
 ## Five modes
 
@@ -87,6 +87,28 @@ mode switch
 ```
 
 The button gives compact feedback: `…` waiting for the current action to finish, `✓` applied, `!` failed and reverted to the Host-confirmed value. Tools that ignore cancellation are not force-killed; the plugin only stops further foreground dispatch and releases the grant.
+
+## Autonomous execution (v0.1.6)
+
+All five modes share one autonomy policy, injected through the dynamic prompt; **Casual injects nothing**.
+
+- Simple tasks run directly, without a design, plan or item-by-item review flow.
+- Complex tasks are designed, planned and implemented autonomously, without waiting for per-item approval.
+- Never ask "approve the design / plan / start / next phase", and never wrap those as options.
+- Ordinary technical decisions are made independently; errors are diagnosed, fixed and worked around.
+- Non-critical uncertainty is resolved with a reasonable assumption and reported; a blocked part is skipped while other work continues.
+- Ask only when necessary information is missing, human authorization is required, a major irreversible risk exists, or work truly cannot continue.
+- An explicit "discuss first / do not implement yet / wait for me" is always honoured.
+- DSH safety approvals are never bypassed and user consent is never faked; `ask_user_question` stays available and is simply used less.
+
+| Mode | Autonomy emphasis |
+| --- | --- |
+| Smart | Adapts to task complexity, decision importance and user activity; pushes forward while the user is inactive |
+| Foreground | Allows valuable design-preference, visual/UX and human-only collaboration; forbids process approvals |
+| Background first | Decides approach, order, tests and fixes independently; foreground confirmation rules unchanged |
+| Force background | Unattended: analyses, plans, builds, tests, debugs, fixes and delivers; skips blocked parts and reports |
+
+> Foreground confirmation is about real screen/keyboard use, **not** design or plan approval. Since v0.1.6 this wording is generated per mode and matches actual behaviour.
 
 ## How Smart mode decides
 
@@ -143,7 +165,7 @@ The prompt states that when an existing skill or plugin preference (such as `chr
 
 ### From the Release (recommended)
 
-1. Open the [v0.1.5 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5), download `dsh-execution-mode-0.1.5.tgz`, and extract it anywhere.
+1. Open the [v0.1.6 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.6), download `dsh-execution-mode-0.1.6.tgz`, and extract it anywhere.
 2. In DeepSeek Harness open **Settings → Plugins → Add plugin** and select the extracted directory.
 3. Create a new session; the execution-mode button should appear left of the composer, and "Execution mode" should appear in Settings.
 
@@ -193,7 +215,7 @@ npm test
 npm run probe
 ```
 
-- 66 regression tests: `npm test`; UI cases need React 19 + jsdom via `DEM_RENDER_DIR` pointing at a temporary directory.
+- 67 regression tests: `npm test`; UI cases need React 19 + jsdom via `DEM_RENDER_DIR` pointing at a temporary directory.
 - Live activity sampling: `npm run probe`.
 - Detailed cases and actual / simulated / unverified boundaries: [TEST-REPORT.md](TEST-REPORT.md).
 - Version changes: [CHANGELOG.md](CHANGELOG.md).
@@ -209,7 +231,7 @@ dsh-execution-mode/
 ├─ scripts/activity.ps1  Native Windows activity sampling
 ├─ locale/               Plugin page copy (zh / en)
 ├─ docs/                 Banners, UI preview, preview source
-├─ test/                 66 regression tests and live sampling script
+├─ test/                 67 regression tests and live sampling script
 ├─ CHANGELOG.md
 └─ TEST-REPORT.md
 ```

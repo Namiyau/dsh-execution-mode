@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.1.5-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.1.6-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-66%2F66-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-67%2F67-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5">ダウンロード</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.6">ダウンロード</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/TEST-REPORT.md">テストレポート</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/CHANGELOG.md">変更履歴</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">Issue</a>
@@ -52,7 +52,7 @@
 | 🧭 | **タスク適性ルーティング** | 新規タブ、既存タブ、プロジェクトテスト、Windows バックグラウンド、フォアグラウンド協調で適したツールを選択 |
 | 👥 | **サブエージェントの厳格な継承** | depth > 0 のセッションは親にリアルタイム追従。親の切替で子の許可を失効。Fork は独立 |
 | 🪟 | **Windows アクティビティ認識** | アイドル / 軽度 / 継続的 / 高リスク / 不明。スクリーンショット、キー入力、ウィンドウ タイトルは取得しない |
-| 🧪 | **再現可能なテスト** | React/jsdom のインタラクションを含む 66 件の回帰テスト。実際の DSH Schema とパッケージ適用も検証 |
+| 🧪 | **再現可能なテスト** | React/jsdom のインタラクションを含む 67 件の回帰テスト。実際の DSH Schema とパッケージ適用も検証 |
 
 ## 5 つのモード
 
@@ -87,6 +87,28 @@
 ```
 
 ボタンには簡潔な状態を表示します：`…` 現在の動作の終了待ち、`✓` 適用済み、`!` 失敗して Host 確認値へ戻る。キャンセルに応答しないツールを強制終了はしません。プラグインは以降のフォアグラウンド ディスパッチを止め、許可を解放するだけです。
+
+## 自律実行ポリシー（v0.1.6）
+
+5 つのモードは 1 つの自律実行ポリシーを共有し、動的プロンプトで注入します。**カジュアルは何も注入しません**。
+
+- 単純なタスクは設計・計画・逐次レビューの流れに入らず、そのまま実行します。
+- 複雑なタスクは自律的に設計・計画・実装し、項目ごとの承認を待ちません。
+- 「設計を承認」「計画を承認」「開始してよいか」「次の段階へ進んでよいか」を問い合わせず、選択肢として提示もしません。
+- 通常の技術判断は自分で行い、エラーは自分で調査・修正・代替案の検討をします。
+- 重要でない不確実性は合理的な仮定で進め、納品時に明示します。一部が詰まっても他の作業を続けます。
+- 問い合わせるのは、必要情報が得られない、本人の承認が必要、重大で不可逆なリスクがある、本当に続行できない場合だけです。
+- ユーザーが「まず相談」「まだ実装しない」「確認を待って」と明示した場合は厳守します。
+- DSH の安全承認を回避せず、ユーザーの回答や許可を偽装しません。`ask_user_question` は利用可能なまま、無意味な質問だけを減らします。
+
+| モード | 自律性の重点 |
+| --- | --- |
+| スマート | タスク複雑度・意思決定の重要度・ユーザーの活動度で調整。ユーザーが非アクティブなら自律的に進める |
+| フォアグラウンド | 重要な設計選好、視覚/体験の取舍、本人操作が必要な協調は許可。プロセス承認は禁止 |
+| バックグラウンド優先 | 技術方針・順序・テスト・修正を自分で決定。フォアグラウンド確認ルールは不変 |
+| 強制バックグラウンド | 無人実行向け：分析・計画・開発・テスト・デバッグ・修正・納品を自律実行。詰まった部分は飛ばして継続 |
+
+> フォアグラウンド確認は実際の画面/キーボード使用に対するもので、**設計や計画の承認ではありません**。v0.1.6 からこの文言はモードごとに生成され、実際の動作と一致します。
 
 ## スマートモードの判断
 
@@ -143,7 +165,7 @@
 
 ### Release からインストール（推奨）
 
-1. [v0.1.5 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5) を開き、`dsh-execution-mode-0.1.5.tgz` をダウンロードして任意の場所に展開します。
+1. [v0.1.6 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.6) を開き、`dsh-execution-mode-0.1.6.tgz` をダウンロードして任意の場所に展開します。
 2. DeepSeek Harness の **設定 → プラグイン → プラグインを追加** で、展開したディレクトリを選択します。
 3. 新しいセッションを作成すると、入力欄の左に実行モード ボタンが表示され、設定に「実行モード」が現れます。
 
@@ -193,7 +215,7 @@ npm test
 npm run probe
 ```
 
-- 66 件の回帰テスト：`npm test`。UI ケースには React 19 + jsdom が必要で、`DEM_RENDER_DIR` を一時ディレクトリに向けます。
+- 67 件の回帰テスト：`npm test`。UI ケースには React 19 + jsdom が必要で、`DEM_RENDER_DIR` を一時ディレクトリに向けます。
 - リアルタイム アクティビティ サンプリング：`npm run probe`。
 - 詳細なケースと、実測 / シミュレーション / 未検証の境界は [TEST-REPORT.md](TEST-REPORT.md) を参照。
 - バージョン変更は [CHANGELOG.md](CHANGELOG.md) を参照。
@@ -209,7 +231,7 @@ dsh-execution-mode/
 ├─ scripts/activity.ps1  Windows ネイティブ アクティビティ サンプリング
 ├─ locale/               プラグイン ページの文言（zh / en）
 ├─ docs/                 Banner、UI プレビュー、プレビュー ソース
-├─ test/                 66 件の回帰テストとリアルタイム サンプリング
+├─ test/                 67 件の回帰テストとリアルタイム サンプリング
 ├─ CHANGELOG.md
 └─ TEST-REPORT.md
 ```
