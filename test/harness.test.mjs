@@ -231,8 +231,8 @@ test('smart mode asks for an unknown-risk GUI call even when idle', async (t) =>
 })
 
 test('parent mode changes propagate live to inherited children', async (t) => {
-  const parent = { id: 'parent', header: { depth: 0 } }
-  const child = { id: 'child', header: { parentSession: 'parent', depth: 1 } }
+  const parent = { id: 'parent', header: { delegationDepth: 0 } }
+  const child = { id: 'child', header: { parentSession: 'parent', delegationDepth: 1 } }
   const sessions = { get: (id) => (id === 'parent' ? parent : id === 'child' ? child : undefined) }
   const env = setup(t, { defaultMode: 'casual' }, { sessions })
   env.registrations.listeners.get('agent/created')[0]({ agent: { session: child } })
@@ -345,7 +345,7 @@ test('rpc: loopback guard, state, set-mode, settings and diagnostics', async (t)
 })
 
 test('live mode switch applies to the next call and the next prompt assembly', async (t) => {
-  const session = { id: 'live', header: { depth: 0 } }
+  const session = { id: 'live', header: { delegationDepth: 0 } }
   const sessions = { get: (id) => (id === 'live' ? session : undefined), list: () => [session] }
   const env = setup(t, { defaultMode: 'force-background' }, { sessions })
   const a = { session }
@@ -367,7 +367,7 @@ test('live mode switch applies to the next call and the next prompt assembly', a
 
 test('modeRevision invalidates an open confirmation and prevents an old grant', async (t) => {
   let resolveAsk
-  const session = { id: 'stale', header: { depth: 0 } }
+  const session = { id: 'stale', header: { delegationDepth: 0 } }
   const sessions = { get: (id) => (id === 'stale' ? session : undefined), list: () => [session] }
   const env = setup(t, {
     defaultMode: 'smart',
@@ -397,7 +397,7 @@ test('modeRevision invalidates an open confirmation and prevents an old grant', 
 })
 
 test('mode switch aborts in-flight foreground work and reports pending', async (t) => {
-  const session = { id: 'inflight', header: { depth: 0 } }
+  const session = { id: 'inflight', header: { delegationDepth: 0 } }
   const sessions = { get: (id) => (id === 'inflight' ? session : undefined), list: () => [session] }
   const env = setup(t, { defaultMode: 'foreground' }, { sessions })
   const a = { session }
@@ -420,8 +420,8 @@ test('mode switch aborts in-flight foreground work and reports pending', async (
 })
 
 test('subagents inherit live and cannot switch their own mode', async (t) => {
-  const parent = { id: 'parent', header: { depth: 0 } }
-  const child = { id: 'child', header: { parentSession: 'parent', depth: 1 } }
+  const parent = { id: 'parent', header: { delegationDepth: 0 } }
+  const child = { id: 'child', header: { parentSession: 'parent', delegationDepth: 1 } }
   const sessions = {
     get: (id) => (id === 'parent' ? parent : id === 'child' ? child : undefined),
     list: () => [parent, child],
@@ -455,8 +455,8 @@ test('subagents inherit live and cannot switch their own mode', async (t) => {
 })
 
 test('forks snapshot the parent mode and remain independent', async (t) => {
-  const parent = { id: 'parent', header: { depth: 0 } }
-  const fork = { id: 'fork', header: { parentSession: 'parent', depth: 0 } }
+  const parent = { id: 'parent', header: { delegationDepth: 0 } }
+  const fork = { id: 'fork', header: { parentSession: 'parent', delegationDepth: 0 } }
   const sessions = {
     get: (id) => (id === 'parent' ? parent : id === 'fork' ? fork : undefined),
     list: () => [parent, fork],
@@ -480,7 +480,7 @@ test('forks snapshot the parent mode and remain independent', async (t) => {
 })
 
 test('changing the default mode invalidates existing temporary grants', async (t) => {
-  const session = { id: 'defaults', header: { depth: 0 } }
+  const session = { id: 'defaults', header: { delegationDepth: 0 } }
   const sessions = { get: (id) => (id === 'defaults' ? session : undefined), list: () => [session] }
   const env = setup(t, { defaultMode: 'foreground' }, { sessions })
   const a = { session }
@@ -496,8 +496,8 @@ test('changing the default mode invalidates existing temporary grants', async (t
 
 test('a parent mode change invalidates a child confirmation', async (t) => {
   let resolveAsk
-  const parent = { id: 'parent', header: { depth: 0 } }
-  const child = { id: 'child', header: { parentSession: 'parent', depth: 1 } }
+  const parent = { id: 'parent', header: { delegationDepth: 0 } }
+  const child = { id: 'child', header: { parentSession: 'parent', delegationDepth: 1 } }
   const sessions = {
     get: (id) => (id === 'parent' ? parent : id === 'child' ? child : undefined),
     list: () => [parent, child],
@@ -525,7 +525,7 @@ test('a parent mode change invalidates a child confirmation', async (t) => {
 })
 
 test('re-selecting the same mode keeps the current grant', async (t) => {
-  const session = { id: 'same', header: { depth: 0 } }
+  const session = { id: 'same', header: { delegationDepth: 0 } }
   const sessions = { get: (id) => (id === 'same' ? session : undefined), list: () => [session] }
   const env = setup(t, { defaultMode: 'foreground' }, { sessions })
   const a = { session }
@@ -541,7 +541,7 @@ test('re-selecting the same mode keeps the current grant', async (t) => {
 })
 
 test('a subagent cannot fall back to its own stored user override', async (t) => {
-  const child = { id: 'child', header: { parentSession: 'missing-parent', depth: 1 } }
+  const child = { id: 'child', header: { parentSession: 'missing-parent', delegationDepth: 1 } }
   const sessions = { get: (id) => (id === 'child' ? child : undefined), list: () => [child] }
   const env = setup(t, { defaultMode: 'casual' }, {
     sessions,
@@ -550,6 +550,39 @@ test('a subagent cannot fall back to its own stored user override', async (t) =>
   const state = await callRoute(env.route, 'state', { sessionId: 'child' })
   assert.equal(state.result.value.inherited, true)
   assert.equal(state.result.value.mode, 'casual')
+})
+
+test('prompt assembly resolves the session on both DSH context shapes', async (t) => {
+  const { registrations } = setup(t, { defaultMode: 'force-background' })
+  const session = { id: 's-shape', header: { delegationDepth: 0 } }
+  const text = registrations.sections[0].text
+  // 0.2.3: explicit session. 0.2.2: { agent, scope: agent } only.
+  assert.ok(text({ session }).includes('强制后台'))
+  assert.ok(text({ agent: { session } }).includes('强制后台'))
+  assert.ok(text({ scope: { session } }).includes('强制后台'))
+  // No session at all falls back to the configured default mode.
+  assert.ok(text({}).includes('强制后台'))
+
+  const casual = setup(t, { defaultMode: 'casual' })
+  assert.equal(casual.registrations.sections[0].text({}), '')
+  assert.equal(casual.registrations.sections[0].text({ agent: { session } }), '')
+})
+
+test('a subagent is detected through delegationDepth and the depth fallback', async (t) => {
+  const parent = { id: 'p-depth', header: { delegationDepth: 0 } }
+  const byDelegation = { id: 'c-depth', header: { parentSession: 'p-depth', delegationDepth: 1 } }
+  const byLegacyDepth = { id: 'c-legacy', header: { parentSession: 'p-depth', depth: 1 } }
+  const sessions = {
+    get: (id) => (id === 'p-depth' ? parent : id === 'c-depth' ? byDelegation : id === 'c-legacy' ? byLegacyDepth : undefined),
+    list: () => [parent, byDelegation, byLegacyDepth],
+  }
+  const env = setup(t, { defaultMode: 'casual' }, { sessions })
+  await callRoute(env.route, 'set-mode', { sessionId: 'p-depth', mode: 'force-background' })
+  for (const id of ['c-depth', 'c-legacy']) {
+    const state = await callRoute(env.route, 'state', { sessionId: id })
+    assert.equal(state.result.value.inherited, true, `${id} should inherit`)
+    assert.equal(state.result.value.mode, 'force-background')
+  }
 })
 
 /* ------------------------------------------------------------------ */

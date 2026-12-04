@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.1.4-5b7cfa?style=flat-square">
-  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.3--alpha.2-6b7280?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.1.5-5b7cfa?style=flat-square">
+  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-62%2F62-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-66%2F66-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.4">下载</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5">下载</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/TEST-REPORT.md">测试报告</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/CHANGELOG.md">更新日志</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">反馈</a>
@@ -52,7 +52,7 @@ Agent 一旦开始调用浏览器或桌面工具，就很容易陷入两个极�
 | 🧭 | **任务适用性路由** | 新建标签页、已有标签页、项目测试、Windows 后台、前台协作分别选择更合适的工具 |
 | 👥 | **子 Agent 严格继承** | depth > 0 的子会话实时跟随父会话；父会话切换会主动撤销子许可；Fork 保持独立 |
 | 🪟 | **Windows 活动感知** | 空闲 / 轻度 / 持续活跃 / 高干扰 / 未知五级；不截屏、不读键、不记录窗口标题 |
-| 🧪 | **可复现测试** | 62 项回归测试，含 React/jsdom 交互用例；真实 DSH Schema 校验与打包验证 |
+| 🧪 | **可复现测试** | 66 项回归测试，含 React/jsdom 交互用例；真实 DSH Schema 校验与打包验证 |
 
 ## 五种模式
 
@@ -135,13 +135,15 @@ Agent 一旦开始调用浏览器或桌面工具，就很容易陷入两个极�
 
 ### 环境要求
 
-- **DeepSeek Harness Desktop `0.2.3-alpha.2`**
+- **DeepSeek Harness Desktop `0.2.2-rc.5` 及以上**（正式版 `0.2.2` 与开发版 `0.2.3` 均可；`engines.dsh` = `>=0.2.2-rc.5 <0.3.0`）
 - **Windows 10 / 11**
 - Windows 活动检测需要 PowerShell 5.1+ / .NET；非 Windows 不会启动采样
 
+> v0.1.5 起同时兼容 DSH 正式版 0.2.2 与开发版 0.2.3。若你使用 `0.2.2-rc.5`，直接安装本版本即可；旧版本（≤ v0.1.4）声明 `^0.2.3-alpha.2`，会被正式版拒绝。
+
 ### 从 Release 安装（推荐）
 
-1. 打开 [v0.1.4 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.4)，下载 `dsh-execution-mode-0.1.4.tgz`，解压到任意目录。
+1. 打开 [v0.1.5 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5)，下载 `dsh-execution-mode-0.1.5.tgz`，解压到任意目录。
 2. 在 DeepSeek Harness 打开 **设置 → 插件 → 添加插件**，选择解压后的目录。
 3. 新建会话，输入框左侧应出现执行模式按钮；设置中出现「执行模式」。
 
@@ -167,11 +169,13 @@ cd dsh-execution-mode
 
 | 项目 | 说明 |
 | --- | --- |
-| DSH | `0.2.3-alpha.2`；`engines.dsh` 已声明 |
+| DSH | `>=0.2.2-rc.5 <0.3.0`；正式版 0.2.2 与开发版 0.2.3 均可 |
 | 系统 | Windows 10 / 11 |
 | 运行时依赖 | 零运行时依赖；Host 插件不 import `@deepseek-ai/*` |
 | 其他插件 | 与 Yu-tao-Li、Copylee、DoYourWeb、Playwright、Native Shared Browser 并存；共享输入框 slot 时使用独立 id / order |
 | 技能偏好 | 不修改现有技能或插件；任务适用性冲突时由动态提示词兜底 |
+
+> 兼容性结论来自 DSH `0.2.2-rc.5` 官方包源码与类型比对、真实 `semver` 评估和模拟 ctx 测试；没有在真实 `0.2.2` 客户端上安装验收。`dsh.client.immediately` 在 0.2.2 中未找到读取点，即使不支持也只是延迟加载客户端 bundle。
 
 ## 安全与边界
 
@@ -189,7 +193,7 @@ npm test
 npm run probe
 ```
 
-- 62 项回归测试：`npm test`；UI 用例需要 React 19 + jsdom，通过 `DEM_RENDER_DIR` 指向临时目录。
+- 66 项回归测试：`npm test`；UI 用例需要 React 19 + jsdom，通过 `DEM_RENDER_DIR` 指向临时目录。
 - 实时活动采样：`npm run probe`。
 - 详细用例与实测 / 模拟 / 未验证边界见 [TEST-REPORT.md](TEST-REPORT.md)。
 - 版本变更见 [CHANGELOG.md](CHANGELOG.md)。
@@ -205,7 +209,7 @@ dsh-execution-mode/
 ├─ scripts/activity.ps1  Windows 原生活动采样
 ├─ locale/               插件页中英文案
 ├─ docs/                 Banner、界面示意、预览源文件
-├─ test/                 62 项回归测试与实时采样脚本
+├─ test/                 66 项回归测试与实时采样脚本
 ├─ CHANGELOG.md
 └─ TEST-REPORT.md
 ```

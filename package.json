@@ -1,6 +1,6 @@
 {
   "name": "dsh-execution-mode",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Per-session execution mode for DeepSeek Harness: live mode switching, five-level Windows activity awareness and task-suitability routing for background/foreground automation.",
   "keywords": [
     "dsh",
@@ -43,12 +43,11 @@
     "README.md",
     "CHANGELOG.md",
     "TEST-REPORT.md",
-    "docs",
     "LICENSE"
   ],
   "engines": {
     "node": ">=22",
-    "dsh": "^0.2.3-alpha.2"
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
   },
   "dsh": {
     "bundle": {

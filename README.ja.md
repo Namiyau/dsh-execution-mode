@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.1.4-5b7cfa?style=flat-square">
-  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.3--alpha.2-6b7280?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.1.5-5b7cfa?style=flat-square">
+  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-62%2F62-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-66%2F66-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.4">ダウンロード</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5">ダウンロード</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/TEST-REPORT.md">テストレポート</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/CHANGELOG.md">変更履歴</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">Issue</a>
@@ -52,7 +52,7 @@
 | 🧭 | **タスク適性ルーティング** | 新規タブ、既存タブ、プロジェクトテスト、Windows バックグラウンド、フォアグラウンド協調で適したツールを選択 |
 | 👥 | **サブエージェントの厳格な継承** | depth > 0 のセッションは親にリアルタイム追従。親の切替で子の許可を失効。Fork は独立 |
 | 🪟 | **Windows アクティビティ認識** | アイドル / 軽度 / 継続的 / 高リスク / 不明。スクリーンショット、キー入力、ウィンドウ タイトルは取得しない |
-| 🧪 | **再現可能なテスト** | React/jsdom のインタラクションを含む 62 件の回帰テスト。実際の DSH Schema とパッケージ適用も検証 |
+| 🧪 | **再現可能なテスト** | React/jsdom のインタラクションを含む 66 件の回帰テスト。実際の DSH Schema とパッケージ適用も検証 |
 
 ## 5 つのモード
 
@@ -135,13 +135,15 @@
 
 ### 動作環境
 
-- **DeepSeek Harness Desktop `0.2.3-alpha.2`**
+- **DeepSeek Harness Desktop `0.2.2-rc.5` 以上**（正式版 0.2.2 系と開発版 0.2.3 系の両方に対応。`engines.dsh` = `>=0.2.2-rc.5 <0.3.0`）
 - **Windows 10 / 11**
 - Windows のアクティビティ検出には PowerShell 5.1+ / .NET が必要。非 Windows ではサンプリングを開始しません。
 
+> v0.1.5 から、DSH 正式版 0.2.2 系と開発版 0.2.3 系の両方で動作します。`0.2.2-rc.5` ではこのバージョンをそのままインストールしてください。旧版（v0.1.4 以前）は `^0.2.3-alpha.2` を宣言しているため、正式版では拒否されます。
+
 ### Release からインストール（推奨）
 
-1. [v0.1.4 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.4) を開き、`dsh-execution-mode-0.1.4.tgz` をダウンロードして任意の場所に展開します。
+1. [v0.1.5 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5) を開き、`dsh-execution-mode-0.1.5.tgz` をダウンロードして任意の場所に展開します。
 2. DeepSeek Harness の **設定 → プラグイン → プラグインを追加** で、展開したディレクトリを選択します。
 3. 新しいセッションを作成すると、入力欄の左に実行モード ボタンが表示され、設定に「実行モード」が現れます。
 
@@ -167,11 +169,13 @@ cd dsh-execution-mode
 
 | 項目 | 内容 |
 | --- | --- |
-| DSH | `0.2.3-alpha.2`。`engines.dsh` で宣言 |
+| DSH | `>=0.2.2-rc.5 <0.3.0`。正式版 0.2.2 系と開発版 0.2.3 系の両方に対応 |
 | OS | Windows 10 / 11 |
 | 実行時依存 | なし。Host プラグインは `@deepseek-ai/*` を import しません |
 | 他のプラグイン | Yu-tao-Li、Copylee、DoYourWeb、Playwright、Native Shared Browser と共存。共有入力欄 slot では独自の id / order を使用 |
 | スキルの設定 | 既存のスキルやプラグインを変更しない。タスク適性の衝突は動的プロンプトで解決 |
+
+> 互換性の結論は、DSH `0.2.2-rc.5` 公式パッケージのソースと型の比較、実際の `semver` 評価、モック ctx テストによるものです。実機の `0.2.2` クライアントにはインストールしていません。`dsh.client.immediately` は 0.2.2 に読み取り箇所が見つかっておらず、未対応でもクライアント bundle の読み込みが遅れるだけです。
 
 ## 安全と境界
 
@@ -189,7 +193,7 @@ npm test
 npm run probe
 ```
 
-- 62 件の回帰テスト：`npm test`。UI ケースには React 19 + jsdom が必要で、`DEM_RENDER_DIR` を一時ディレクトリに向けます。
+- 66 件の回帰テスト：`npm test`。UI ケースには React 19 + jsdom が必要で、`DEM_RENDER_DIR` を一時ディレクトリに向けます。
 - リアルタイム アクティビティ サンプリング：`npm run probe`。
 - 詳細なケースと、実測 / シミュレーション / 未検証の境界は [TEST-REPORT.md](TEST-REPORT.md) を参照。
 - バージョン変更は [CHANGELOG.md](CHANGELOG.md) を参照。
@@ -205,7 +209,7 @@ dsh-execution-mode/
 ├─ scripts/activity.ps1  Windows ネイティブ アクティビティ サンプリング
 ├─ locale/               プラグイン ページの文言（zh / en）
 ├─ docs/                 Banner、UI プレビュー、プレビュー ソース
-├─ test/                 62 件の回帰テストとリアルタイム サンプリング
+├─ test/                 66 件の回帰テストとリアルタイム サンプリング
 ├─ CHANGELOG.md
 └─ TEST-REPORT.md
 ```

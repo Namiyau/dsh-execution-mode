@@ -14,15 +14,15 @@ Switch between background and foreground strategies safely while the agent is th
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.1.4-5b7cfa?style=flat-square">
-  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.3--alpha.2-6b7280?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.1.5-5b7cfa?style=flat-square">
+  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-62%2F62-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-66%2F66-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.4">Download</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5">Download</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/TEST-REPORT.md">Test report</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">Issues</a>
@@ -52,7 +52,7 @@ Once an agent starts using browser or desktop tools, it tends to fall into one o
 | 🧭 | **Task-suitability routing** | New tabs, existing tabs, project tests, Windows background and foreground collaboration each pick the better tool |
 | 👥 | **Strict subagent inheritance** | Sessions with depth > 0 follow the parent live; a parent switch revokes child grants; forks stay independent |
 | 🪟 | **Windows activity awareness** | Idle / light / active / high / unknown; no screenshots, keystrokes or window titles |
-| 🧪 | **Reproducible tests** | 62 regression tests, including React/jsdom interaction tests; real DSH schema and packaged-apply checks |
+| 🧪 | **Reproducible tests** | 66 regression tests, including React/jsdom interaction tests; real DSH schema and packaged-apply checks |
 
 ## Five modes
 
@@ -135,13 +135,15 @@ The prompt states that when an existing skill or plugin preference (such as `chr
 
 ### Requirements
 
-- **DeepSeek Harness Desktop `0.2.3-alpha.2`**
+- **DeepSeek Harness Desktop `0.2.2-rc.5` or newer** (both the stable 0.2.2 line and the 0.2.3 development line work; `engines.dsh` = `>=0.2.2-rc.5 <0.3.0`)
 - **Windows 10 / 11**
 - Windows activity sampling needs PowerShell 5.1+ / .NET; non-Windows systems do not start the probe.
 
+> Since v0.1.5 the plugin supports both the stable DSH 0.2.2 line and the 0.2.3 development line. On `0.2.2-rc.5`, install this version directly; older builds (≤ v0.1.4) declare `^0.2.3-alpha.2` and are refused by the stable runtime.
+
 ### From the Release (recommended)
 
-1. Open the [v0.1.4 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.4), download `dsh-execution-mode-0.1.4.tgz`, and extract it anywhere.
+1. Open the [v0.1.5 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.1.5), download `dsh-execution-mode-0.1.5.tgz`, and extract it anywhere.
 2. In DeepSeek Harness open **Settings → Plugins → Add plugin** and select the extracted directory.
 3. Create a new session; the execution-mode button should appear left of the composer, and "Execution mode" should appear in Settings.
 
@@ -167,11 +169,13 @@ Then choose the source directory in **Settings → Plugins → Add plugin**.
 
 | Item | Notes |
 | --- | --- |
-| DSH | `0.2.3-alpha.2`; declared in `engines.dsh` |
+| DSH | `>=0.2.2-rc.5 <0.3.0`; both the stable 0.2.2 line and the 0.2.3 development line work |
 | OS | Windows 10 / 11 |
 | Runtime dependencies | Zero runtime dependencies; the Host plugin does not import `@deepseek-ai/*` |
 | Other plugins | Coexists with Yu-tao-Li, Copylee, DoYourWeb, Playwright and Native Shared Browser; uses its own id / order in the shared input slot |
 | Skill preferences | Does not modify existing skills or plugins; the dynamic prompt resolves task-suitability conflicts |
+
+> The compatibility conclusion comes from reading the official DSH `0.2.2-rc.5` package sources and types, a real `semver` evaluation and mock-context tests; it has not been installed on a real `0.2.2` client. No 0.2.2 code reads `dsh.client.immediately`; if unsupported, it only delays client bundle loading.
 
 ## Safety and boundaries
 
@@ -189,7 +193,7 @@ npm test
 npm run probe
 ```
 
-- 62 regression tests: `npm test`; UI cases need React 19 + jsdom via `DEM_RENDER_DIR` pointing at a temporary directory.
+- 66 regression tests: `npm test`; UI cases need React 19 + jsdom via `DEM_RENDER_DIR` pointing at a temporary directory.
 - Live activity sampling: `npm run probe`.
 - Detailed cases and actual / simulated / unverified boundaries: [TEST-REPORT.md](TEST-REPORT.md).
 - Version changes: [CHANGELOG.md](CHANGELOG.md).
@@ -205,7 +209,7 @@ dsh-execution-mode/
 ├─ scripts/activity.ps1  Native Windows activity sampling
 ├─ locale/               Plugin page copy (zh / en)
 ├─ docs/                 Banners, UI preview, preview source
-├─ test/                 62 regression tests and live sampling script
+├─ test/                 66 regression tests and live sampling script
 ├─ CHANGELOG.md
 └─ TEST-REPORT.md
 ```

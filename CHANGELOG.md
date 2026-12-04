@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.5 — 2026-12-04
+
+### 兼容正式版 DSH 0.2.2 与开发版 0.2.3
+
+- `engines.dsh` 从 `^0.2.3-alpha.2` 放宽为 `>=0.2.2-rc.5 <0.3.0`。DSH 的兼容性检查是
+  `semver.satisfies(runtime, range, { includePrerelease: true })`，因此正式版 `0.2.2-rc.5` 与开发版
+  `0.2.3-alpha.2` 都会被接受；`0.3.0` 起仍被拒绝。
+- 修复子 Agent 识别：DSH 的会话头字段是 `delegationDepth`（0.2.2 与 0.2.3 一致），此前读取的
+  `header.depth` 在真实运行时不存在，导致子 Agent 被当作 Fork 处理。现在读取
+  `delegationDepth ?? depth`，子 Agent 的实时继承、禁止单独切换、父变更撤销子许可才真正生效。
+- 修复系统提示词的会话解析：0.2.2 的 `AssembleContext` 没有 `session` 字段，只传 `{ agent, scope: agent }`；
+  现在按 `session → agent.session → scope.session` 依次解析，旧版也能按会话应用模式。
+- 逐项核对 0.2.2-rc.5 的真实 API 后确认可用：`systemPrompt.section`、`tools/pre-execute`、
+  `tools/execute`（允许替换 signal）、`tools/result`、`tools.guard`、`tools.register` 的
+  `output { schema, render }`、`agent/created`、`agent/error`、`session/event`、`session/disposed`、
+  `sessions.get/list`、`userQuestions.ask`、`webServer.register`（0.2.2 没有路由鉴权，`auth` 字段被忽略）、
+  客户端 `conversation.input.left` / `settings.section` / `slots` / `locale` / `connection`。
+- 0.2.3 才有的 `PromptSection.replacement` / `retirement` 在 0.2.2 上会被忽略：模式切换后新约束仍会追加，
+  只是不会替换旧提示词文本。
+
+### 测试
+
+- 回归测试增至 **66 项**：新增 `engines.dsh` 范围测试、0.2.2 提示词上下文（`agent`/`scope`）解析测试、
+  `delegationDepth` 与 `depth` 回退识别测试；原有子 Agent 用例改用真实字段名。
+
 ## 0.1.4 — 2026-12-03
 
 ### 会话内实时模式切换

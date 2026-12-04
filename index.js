@@ -76,13 +76,31 @@ export function apply(ctx, config = {}) {
   const sessionsService = () => ctx.get('sessions')
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+  /**
+   * Resolve the Session an assembly belongs to across DSH versions.
+   * 0.2.3 passes `session`; 0.2.2 passes `{ agent, scope: agent }` only, and the
+   * Agent carries its Session.
+   */
+  function assembleSession(context) {
+    if (!context || typeof context !== 'object') return undefined
+    if (context.session) return context.session
+    if (context.agent?.session) return context.agent.session
+    if (context.scope?.session) return context.scope.session
+    return undefined
+  }
+
   /* ---------------------------------------------------------------- */
   /* Session mode (strict live inheritance for subagents)              */
   /* ---------------------------------------------------------------- */
 
-  /** A subagent carries a delegation depth > 0; a fork is a new top-level session. */
+  /**
+   * A subagent carries a delegation depth > 0; a fork is a new top-level session.
+   * DSH names the header field `delegationDepth` (0.2.2 and 0.2.3); `depth` is
+   * accepted as a fallback for synthetic/test sessions.
+   */
   function isSubagentSession(session) {
-    const depth = session?.header?.depth
+    const header = session?.header
+    const depth = header?.delegationDepth ?? header?.depth
     return typeof depth === 'number' && Number.isFinite(depth) && depth > 0
   }
 
@@ -636,9 +654,11 @@ export function apply(ctx, config = {}) {
     name: SECTION_NAME,
     order: 2990,
     interpolate: false,
+    // `replacement`/`retirement` are 0.2.3 prompt-admission fields; older
+    // runtimes ignore them and simply append the new section.
     replacement: '执行模式设置已更新：以下约束取代先前同名的执行模式说明。',
     retirement: '执行模式约束已停用，恢复 DSH 原生行为。',
-    text: (context) => buildPrompt(modeOfSession(context?.session)),
+    text: (context) => buildPrompt(modeOfSession(assembleSession(context))),
   })
 
   // 2. Waterfall gate before dispatch.
