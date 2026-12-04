@@ -46,7 +46,7 @@ Once an agent starts using browser or desktop tools, it tends to fall into one o
 | | Capability | What it does |
 | :---: | --- | --- |
 | ⚡ | **Live in-session switching** | Switch while thinking, coding, testing or calling tools; the next tool call uses the latest mode |
-| 🔒 | **modeRevision** | Invalidates old confirmations, queued decisions, temporary grants and allowed-but-not-dispatched calls; in-flight calls get a cooperative cancellation signal |
+| 🔒 | **modeRevision** | Invalidates old confirmations, queued decisions, temporary grants and allowed-but-not-dispatched calls; in-flight foreground calls get a cooperative cancellation signal |
 | 🧠 | **Smart mode** | Idle / light activity uses the foreground directly; sustained activity, high distraction or unknown state re-evaluates background first and asks only when necessary |
 | 🛡️ | **Five modes** | Casual / Smart / Foreground / Background first / Force background, persisted per session |
 | 🧭 | **Task-suitability routing** | New tabs, existing tabs, project tests, Windows background and foreground collaboration each pick the better tool |
@@ -74,7 +74,7 @@ You do not need to end the current task. After a switch:
 2. The dynamic prompt section updates at its next assembly; an already assembled prompt in the current step does not change mid-step.
 3. Open confirmation requests are cancelled and re-checked against the revision after an answer; an old dialog cannot grant permission even if answered.
 4. Queued confirmations / decisions check the revision when they get execution time; stale ones are denied and the agent is told to retry under the latest mode.
-5. Temporary grants are bound to the revision; allowed-but-not-dispatched calls are re-checked in `tools/execute`; in-flight calls receive a cooperative `AbortSignal`.
+5. Temporary grants are bound to the revision; allowed-but-not-dispatched calls are re-checked in `tools/execute`; in-flight foreground calls receive a cooperative `AbortSignal`.
 
 ```text
 mode switch
