@@ -42,7 +42,7 @@ node --test --test-force-exit test/client-*.test.mjs
 | 项目 | 结果 |
 | --- | --- |
 | 语法检查 | 5 个 JS 文件全部通过 |
-| 回归测试 | **66/66 通过**（含 3 项 React/jsdom UI 测试） |
+| 回归测试 | **66 项：65 通过 + 1 项跳过**（跳过项是 `semver` 范围检查，本机插件目录未安装 `semver`；同一范围已用 DSH 同款 `semver` 手动验证，见 3.1） |
 | `engines.dsh` 范围 | `>=0.2.2-rc.5 <0.3.0`；用真实 `semver`（DSH 同款依赖）验证 |
 | 真实 DSH Schema 校验 | `assertSupportedJsonSchema` + `validateJsonSchemaValue` 通过 |
 | 打包解压 | 全部文件哈希与源码一致；packaged `apply` 成功 |
