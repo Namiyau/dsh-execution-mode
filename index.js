@@ -18,7 +18,10 @@ import {
   AUTONOMY_MODES,
   MODE_IDS,
   MODES,
+  REPORT_IDS,
+  REPORT_MODES,
   autonomySummary,
+  buildReportingPrompt,
   buildAutonomyPrompt,
   buildPrompt,
   classifyActivity,
@@ -26,6 +29,7 @@ import {
   decideForeground,
   describeToolCall,
   normalizeAutonomy,
+  reportingSummary,
   samplesActivity,
 } from './lib/policy.js'
 import { createStore } from './lib/store.js'
@@ -47,6 +51,7 @@ const MAX_REQUEST_BYTES = 64 * 1024
 const TOOL_NAME = 'execution_mode'
 const SECTION_NAME = 'dsh-execution-mode'
 const AUTONOMY_SECTION_NAME = 'dsh-execution-mode-autonomy'
+const REPORTING_SECTION_NAME = 'dsh-execution-mode-reporting'
 const DENY_CODE = 'EXECUTION_MODE_FOREGROUND_BLOCKED'
 
 export function apply(ctx, config = {}) {
@@ -172,6 +177,43 @@ export function apply(ctx, config = {}) {
       if (stored !== undefined) return stored
     }
     return settings().defaultAutonomy
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Session reporting (third independent axis)                        */
+  /* ---------------------------------------------------------------- */
+
+  function reportingOfSession(session, depth = 0) {
+    if (!session || typeof session.id !== 'string' || depth > 8) return settings().defaultReporting
+    if (isSubagentSession(session)) {
+      const parent = parentSessionOf(session)
+      if (parent) return reportingOfSession(parent, depth + 1)
+      const fallback = store.sessionReportingOverride(session.id)
+      return fallback?.source === 'inherit' && fallback.reporting
+        ? fallback.reporting
+        : settings().defaultReporting
+    }
+    const override = store.sessionReportingOverride(session.id)
+    if (override?.source === 'user') return override.reporting
+    return override?.reporting ?? settings().defaultReporting
+  }
+
+  const reportingOfAgent = (agent) => reportingOfSession(agent?.session)
+
+  function requireLiveSession(sessionId) {
+    const sessions = sessionsService()
+    if (!sessions || typeof sessions.get !== 'function') return true
+    return sessions.get(sessionId) !== undefined
+  }
+
+  function effectiveReportingForId(sessionId) {
+    if (typeof sessionId === 'string') {
+      const session = sessionsService()?.get(sessionId)
+      if (session) return reportingOfSession(session)
+      const stored = store.sessionReporting(sessionId)
+      if (stored !== undefined) return stored
+    }
+    return settings().defaultReporting
   }
 
   function revisionChain(session, depth = 0) {
@@ -709,7 +751,18 @@ export function apply(ctx, config = {}) {
     text: (context) => buildAutonomyPrompt(autonomyOfSession(assembleSession(context))),
   })
 
-  // 3. Waterfall gate before dispatch.
+  // 3. Independent reporting prompt. Quiet reduces narration; Talkative adds
+  //    milestone updates. Never touches the other two axes.
+  ctx.systemPrompt.section({
+    name: REPORTING_SECTION_NAME,
+    order: 2992,
+    interpolate: false,
+    replacement: '汇报模式设置已更新：以下约束取代先前同名的汇报说明。',
+    retirement: '汇报模式约束已停用，恢复默认汇报行为。',
+    text: (context) => buildReportingPrompt(reportingOfSession(assembleSession(context))),
+  })
+
+  // 4. Waterfall gate before dispatch.
   ctx.on('tools/pre-execute', async (exec, next) => {
     try {
       const result = await gate(exec)
@@ -811,9 +864,11 @@ export function apply(ctx, config = {}) {
         const parent = parentSessionOf(session)
         const inherited = parent ? modeOfSession(parent) : settings().defaultMode
         const inheritedAutonomy = parent ? autonomyOfSession(parent) : settings().defaultAutonomy
+        const inheritedReporting = parent ? reportingOfSession(parent) : settings().defaultReporting
         store.setSessionMode(session.id, inherited, 'inherit')
         store.setSessionAutonomy(session.id, inheritedAutonomy, 'inherit')
-        store.log({ decision: 'inherit', session: shortId(session.id), reason: `subagent:${shortId(session.header?.parentSession)}->${inherited}/${inheritedAutonomy}` })
+        store.setSessionReporting(session.id, inheritedReporting, 'inherit')
+        store.log({ decision: 'inherit', session: shortId(session.id), reason: `subagent:${shortId(session.header?.parentSession)}->${inherited}/${inheritedAutonomy}/${inheritedReporting}` })
         noteSmartSession(session.id, modeOfSession(session))
         return
       }
@@ -823,6 +878,9 @@ export function apply(ctx, config = {}) {
         // without any stored autonomy pick up the current default.
         if (store.sessionAutonomy(session.id) === undefined) {
           store.setSessionAutonomy(session.id, settings().defaultAutonomy, 'user')
+        }
+        if (store.sessionReporting(session.id) === undefined) {
+          store.setSessionReporting(session.id, settings().defaultReporting, 'user')
         }
         noteSmartSession(session.id, override.mode)
         return
@@ -834,13 +892,16 @@ export function apply(ctx, config = {}) {
         const parent = sessionsService()?.get(parentId)
         const inherited = parent ? modeOfSession(parent) : (store.sessionMode(parentId) ?? settings().defaultMode)
         const inheritedAutonomy = parent ? autonomyOfSession(parent) : settings().defaultAutonomy
+        const inheritedReporting = parent ? reportingOfSession(parent) : settings().defaultReporting
         store.setSessionMode(session.id, inherited, 'user')
         store.setSessionAutonomy(session.id, inheritedAutonomy, 'user')
-        store.log({ decision: 'fork', session: shortId(session.id), reason: `parent:${shortId(parentId)}->${inherited}/${inheritedAutonomy}` })
+        store.setSessionReporting(session.id, inheritedReporting, 'user')
+        store.log({ decision: 'fork', session: shortId(session.id), reason: `parent:${shortId(parentId)}->${inherited}/${inheritedAutonomy}/${inheritedReporting}` })
       } else if (!override) {
         store.setSessionMode(session.id, settings().defaultMode, 'user')
         store.setSessionAutonomy(session.id, settings().defaultAutonomy, 'user')
-        store.log({ decision: 'default', session: shortId(session.id), reason: `${settings().defaultMode}/${settings().defaultAutonomy}` })
+        store.setSessionReporting(session.id, settings().defaultReporting, 'user')
+        store.log({ decision: 'default', session: shortId(session.id), reason: `${settings().defaultMode}/${settings().defaultAutonomy}/${settings().defaultReporting}` })
       }
       noteSmartSession(session.id, modeOfSession(session))
     } catch {
@@ -937,6 +998,8 @@ export function apply(ctx, config = {}) {
         advice: { type: 'string' },
         autonomy: { type: 'string', enum: [...AUTONOMY_IDS] },
         autonomyLabel: { type: 'string' },
+        reporting: { type: 'string', enum: [...REPORT_IDS] },
+        reportingLabel: { type: 'string' },
       },
       required: ['ok', 'mode', 'modeLabel', 'advice'],
     }
@@ -965,8 +1028,10 @@ export function apply(ctx, config = {}) {
         const action = args?.action === 'request_foreground' ? 'request_foreground' : 'status'
         const mode = modeOfAgent(exec.agent)
         const autonomy = autonomyOfAgent(exec.agent)
+        const reporting = reportingOfAgent(exec.agent)
         const modeLabel = `${MODES[mode].zh} / ${MODES[mode].en}`
         const autonomyLabel = `${AUTONOMY_MODES[autonomy].zh} / ${AUTONOMY_MODES[autonomy].en}`
+        const reportingLabel = `${REPORT_MODES[reporting].zh} / ${REPORT_MODES[reporting].en}`
         const sessionId = exec.agent?.session?.id
 
         if (action === 'status') {
@@ -978,6 +1043,8 @@ export function apply(ctx, config = {}) {
             modeLabel,
             autonomy,
             autonomyLabel,
+            reporting,
+            reportingLabel,
             ...activity !== null ? { activity } : {},
             permission: {
               state: lease ? 'granted' : 'not-needed',
@@ -1001,6 +1068,8 @@ export function apply(ctx, config = {}) {
             modeLabel,
             autonomy,
             autonomyLabel,
+            reporting,
+            reportingLabel,
             ...result.activity ? { activity: publicActivity(result.activity) } : {},
             permission: {
               state: 'granted',
@@ -1016,6 +1085,8 @@ export function apply(ctx, config = {}) {
           modeLabel,
           autonomy,
           autonomyLabel,
+          reporting,
+          reportingLabel,
           ...result.activity ? { activity: publicActivity(result.activity) } : {},
           permission: { state: 'denied', reason: result.denial?.reason ?? 'denied' },
           advice: `${result.denial?.reason ?? '前台不允许。'} 请改用后台方案；无法后台完成的部分跳过并在最终交付中说明。`,
@@ -1042,7 +1113,7 @@ export function apply(ctx, config = {}) {
       // on Cookie handling differences between the desktop shell and a browser.
       auth: 'anonymous',
       handler: async (request, response) => {
-        if (!isLoopbackRequest(request)) {
+        if (!isLoopbackRequest(request) || !isTrustedOrigin(request)) {
           response.writeHead(403)
           response.end('forbidden')
           return
@@ -1099,6 +1170,7 @@ export function apply(ctx, config = {}) {
         const session = typeof sessionId === 'string' ? sessionsService()?.get(sessionId) : undefined
         const mode = effectiveModeForId(sessionId)
         const autonomy = effectiveAutonomyForId(sessionId)
+        const reporting = effectiveReportingForId(sessionId)
         const activity = samplesActivity(mode) ? publicActivity((await activityNow()).activity) : null
         const lease = activeLease(sessionId)
         let pending = busySessions.has(sessionId)
@@ -1110,6 +1182,7 @@ export function apply(ctx, config = {}) {
         return okResult({
           mode,
           autonomy,
+          reporting,
           sessionId,
           revision: revisionForSessionId(sessionId),
           pending,
@@ -1120,12 +1193,14 @@ export function apply(ctx, config = {}) {
             : { state: 'none' },
           modes: MODE_IDS.map((id) => ({ id, zh: MODES[id].zh, en: MODES[id].en, summary: MODES[id].summaryZh })),
           autonomies: AUTONOMY_IDS.map((id) => ({ id, zh: AUTONOMY_MODES[id].zh, en: AUTONOMY_MODES[id].en, summary: AUTONOMY_MODES[id].summaryZh })),
-          defaults: { mode: settings().defaultMode, autonomy: settings().defaultAutonomy, idleThresholdSec: settings().idleThresholdSec },
+          reportings: REPORT_IDS.map((id) => ({ id, zh: REPORT_MODES[id].zh, en: REPORT_MODES[id].en, summary: REPORT_MODES[id].summaryZh })),
+          defaults: { mode: settings().defaultMode, autonomy: settings().defaultAutonomy, reporting: settings().defaultReporting, idleThresholdSec: settings().idleThresholdSec },
         })
       }
       case 'set-mode': {
         const sessionId = typeof request.sessionId === 'string' ? request.sessionId : ''
-        if (sessionId.length === 0) return failResult('invalid-request', 'sessionId is required')
+        if (sessionId.length === 0 || sessionId.length > 200) return failResult('invalid-request', 'sessionId is invalid')
+        if (!requireLiveSession(sessionId)) return failResult('unknown-session', 'session is not live')
         if (typeof request.mode !== 'string' || !MODE_IDS.includes(request.mode)) {
           return failResult('invalid-request', 'unknown mode')
         }
@@ -1157,7 +1232,8 @@ export function apply(ctx, config = {}) {
       }
       case 'set-autonomy': {
         const sessionId = typeof request.sessionId === 'string' ? request.sessionId : ''
-        if (sessionId.length === 0) return failResult('invalid-request', 'sessionId is required')
+        if (sessionId.length === 0 || sessionId.length > 200) return failResult('invalid-request', 'sessionId is invalid')
+        if (!requireLiveSession(sessionId)) return failResult('unknown-session', 'session is not live')
         if (typeof request.autonomy !== 'string' || !AUTONOMY_IDS.includes(request.autonomy)) {
           return failResult('invalid-request', 'unknown autonomy')
         }
@@ -1177,12 +1253,35 @@ export function apply(ctx, config = {}) {
           pending: busySessions.has(sessionId),
         })
       }
+      case 'set-reporting': {
+        const sessionId = typeof request.sessionId === 'string' ? request.sessionId : ''
+        if (sessionId.length === 0 || sessionId.length > 200) return failResult('invalid-request', 'sessionId is invalid')
+        if (!requireLiveSession(sessionId)) return failResult('unknown-session', 'session is not live')
+        if (typeof request.reporting !== 'string' || !REPORT_IDS.includes(request.reporting)) {
+          return failResult('invalid-request', 'unknown reporting mode')
+        }
+        const session = sessionsService()?.get(sessionId)
+        if (session && isSubagentSession(session)) {
+          return failResult('subagent-inherits', '子 Agent 实时继承父会话汇报模式，不能单独切换。')
+        }
+        const before = effectiveReportingForId(sessionId)
+        store.setSessionReporting(sessionId, request.reporting, 'user')
+        // Reporting is prompt-only: never revokes a lease, aborts a tool or bumps
+        // the execution-mode revision.
+        store.log({ decision: 'set-reporting', session: shortId(sessionId), reason: request.reporting, changed: before !== request.reporting })
+        return okResult({
+          reporting: request.reporting,
+          revision: revisionForSessionId(sessionId),
+          pending: busySessions.has(sessionId),
+        })
+      }
       case 'settings':
         return okResult(settingsPayload())
       case 'save-settings': {
         const patch = request.settings && typeof request.settings === 'object' ? request.settings : {}
         const beforeDefault = settings().defaultMode
         const beforeAutonomy = settings().defaultAutonomy
+        const beforeReporting = settings().defaultReporting
         const beforeModes = new Map()
         forEachLiveSession((session) => beforeModes.set(session.id, modeOfSession(session)))
         store.setSettings(patch)
@@ -1199,6 +1298,9 @@ export function apply(ctx, config = {}) {
         // cancel running tools, so no revision/invalidation happens here.
         if (settings().defaultAutonomy !== beforeAutonomy) {
           store.log({ decision: 'default-autonomy-changed', reason: settings().defaultAutonomy })
+        }
+        if (settings().defaultReporting !== beforeReporting) {
+          store.log({ decision: 'default-reporting-changed', reason: settings().defaultReporting })
         }
         syncHistorySampler()
         store.log({ decision: 'save-settings', reason: 'updated' })
@@ -1225,6 +1327,7 @@ export function apply(ctx, config = {}) {
     return {
       defaultMode: value.defaultMode,
       defaultAutonomy: value.defaultAutonomy,
+      defaultReporting: value.defaultReporting,
       idleThresholdSec: value.idleThresholdSec,
       activityWindowSec: value.activityWindowSec,
       protectGames: value.protectGames,
@@ -1237,6 +1340,7 @@ export function apply(ctx, config = {}) {
       settingsVersion: value.settingsVersion,
       modes: MODE_IDS.map((id) => ({ id, zh: MODES[id].zh, en: MODES[id].en, summary: MODES[id].summaryZh })),
       autonomies: AUTONOMY_IDS.map((id) => ({ id, zh: AUTONOMY_MODES[id].zh, en: AUTONOMY_MODES[id].en, summary: AUTONOMY_MODES[id].summaryZh })),
+      reportings: REPORT_IDS.map((id) => ({ id, zh: REPORT_MODES[id].zh, en: REPORT_MODES[id].en, summary: REPORT_MODES[id].summaryZh })),
     }
   }
 
@@ -1284,6 +1388,24 @@ export function apply(ctx, config = {}) {
 function isLoopbackRequest(request) {
   const address = request?.socket?.remoteAddress ?? ''
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+}
+
+/**
+ * Reject cross-site browser requests. A request without Origin is a non-browser
+ * client (curl, tests) and stays allowed on loopback; a browser request must be
+ * same-origin with the Host header so another local page cannot change another
+ * session's modes.
+ */
+function isTrustedOrigin(request) {
+  const origin = request?.headers?.origin
+  if (typeof origin !== 'string' || origin.length === 0) return true
+  const host = request?.headers?.host
+  if (typeof host !== 'string' || host.length === 0) return false
+  try {
+    return new URL(origin).host === host
+  } catch {
+    return false
+  }
 }
 
 function okResult(value) {

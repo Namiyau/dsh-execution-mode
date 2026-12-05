@@ -5,6 +5,8 @@ import {
   ACTIVITY_LEVELS,
   AUTONOMY_IDS,
   DEFAULT_SETTINGS,
+  REPORT_IDS,
+  buildReportingPrompt,
   MODE_IDS,
   buildAutonomyPrompt,
   buildPrompt,
@@ -28,16 +30,18 @@ test('defaults: 15s threshold and a 10s activity window', () => {
   const value = settings()
   assert.equal(value.idleThresholdSec, 15)
   assert.equal(value.activityWindowSec, 10)
-  assert.equal(DEFAULT_SETTINGS.settingsVersion, 3)
+  assert.equal(DEFAULT_SETTINGS.settingsVersion, 4)
   assert.equal(DEFAULT_SETTINGS.defaultAutonomy, 'your-call')
+  assert.equal(DEFAULT_SETTINGS.defaultReporting, 'quiet')
 })
 
 test('settings migration only rewrites the untouched old 60s default', () => {
   assert.equal(normalizeSettings({ idleThresholdSec: 60 }).idleThresholdSec, 15)
-  assert.equal(normalizeSettings({ idleThresholdSec: 60, settingsVersion: 3 }).idleThresholdSec, 60)
+  assert.equal(normalizeSettings({ idleThresholdSec: 60, settingsVersion: 4 }).idleThresholdSec, 60)
   assert.equal(normalizeSettings({ idleThresholdSec: 45 }).idleThresholdSec, 45)
-  assert.equal(migrateSettings({}).settingsVersion, 3)
+  assert.equal(migrateSettings({}).settingsVersion, 4)
   assert.equal(migrateSettings({ defaultMode: 'force-background' }).defaultAutonomy, 'autopilot')
+  assert.equal(migrateSettings({}).defaultReporting, 'quiet')
 })
 
 test('settings clamp and sanitize', () => {
@@ -176,11 +180,14 @@ test('Wincu: element vs screen coordinates, browserTab, UIA fallback', () => {
   assert.equal(P('type_text', { text: 'a', method: 'sendinput' }), 'foreground')
   assert.equal(P('type_text', { text: 'a', method: 'background' }), 'background')
   assert.equal(P('type_text', { text: 'a', browserTab: 'tab-1' }), 'background')
+  assert.equal(P('type_text', { text: 'a', nativeWindowHandle: 1 }), 'unknown')
+  assert.equal(P('type_text', { text: 'a', method: 'clipboard' }), 'unknown')
   assert.equal(P('type_text', { text: 'a' }), 'unknown')
   assert.equal(P('invoke', { elementId: 'uia-3', fallbackClick: false }), 'background')
   assert.equal(P('invoke', { elementId: 'uia-3' }), 'unknown')
   assert.equal(P('invoke', { elementId: 'uia-3', activate: true }), 'foreground')
-  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x' }), 'background')
+  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x' }), 'unknown')
+  assert.equal(P('set_value', { browserTab: 'tab-1', elementId: 'node-1', value: 'x' }), 'background')
   assert.equal(P('scroll', { elementId: 'uia-3' }), 'background')
   assert.equal(P('scroll', { deltaY: 300 }), 'foreground')
   assert.equal(P('focus', { hwnd: 1 }), 'foreground')
@@ -248,6 +255,11 @@ test('unknown MCP: no blanket rule; desktop params and GUI text raise risk', () 
   assert.equal(classifyToolCall('mcp__unknown__browser_click', { target: 'e1' }).risk, 'unknown')
   assert.equal(classifyToolCall('mcp__unknown__page_list', {}).risk, 'unknown')
   assert.equal(classifyToolCall('mcp__unknown__tab', { browserTab: 't1' }).risk, 'unknown')
+  assert.equal(classifyToolCall('mcp__unknown__activate_window', {}).risk, 'unknown')
+  assert.equal(classifyToolCall('mcp__unknown__window_focus', {}).risk, 'unknown')
+  assert.equal(classifyToolCall('mcp__unknown__desktop_click', {}).risk, 'unknown')
+  assert.equal(classifyToolCall('mcp__unknown__list_windows', {}).risk, 'background')
+  assert.equal(classifyToolCall('mcp__unknown__list_windows', { windowTitle: 'x' }).risk, 'unknown')
   assert.equal(classifyToolCall('read', { file_path: 'a' }).risk, 'background')
 })
 
@@ -337,19 +349,44 @@ test('autonomy rules: shared policy, anti-over-engineering, mode emphasis', () =
   assert.ok(autopilot.includes('以实际交付为准'))
 })
 
-test('execution and autonomy prompts are independent for all 20 combinations', () => {
+test('execution, autonomy and reporting prompts are independent for all 40 combinations', () => {
   for (const mode of MODE_IDS) {
     for (const autonomy of AUTONOMY_IDS) {
-      const execution = buildPrompt(mode)
-      const autonomyPrompt = buildAutonomyPrompt(autonomy)
-      if (mode === 'casual') assert.equal(execution, '', mode + '+' + autonomy + ' execution is transparent')
-      else assert.ok(execution.includes('## 执行模式'), mode + '+' + autonomy + ' has an execution section')
-      if (autonomy === 'native') assert.equal(autonomyPrompt, '', mode + '+native has no autonomy section')
-      else assert.ok(autonomyPrompt.includes('## 自主模式'), mode + '+' + autonomy + ' has an autonomy section')
-      assert.ok(!execution.includes('## 自主模式'), 'execution prompt never carries autonomy')
+      for (const reporting of REPORT_IDS) {
+        const execution = buildPrompt(mode)
+        const autonomyPrompt = buildAutonomyPrompt(autonomy)
+        const reportingPrompt = buildReportingPrompt(reporting)
+        if (mode === 'casual') assert.equal(execution, '', mode + '+' + autonomy + '+' + reporting + ' execution is transparent')
+        else assert.ok(execution.includes('## 执行模式'))
+        if (autonomy === 'native') assert.equal(autonomyPrompt, '', mode + '+native+' + reporting + ' has no autonomy section')
+        else assert.ok(autonomyPrompt.includes('## 自主模式'))
+        assert.ok(reportingPrompt.includes('## 汇报模式'), mode + '+' + autonomy + '+' + reporting + ' has a reporting section')
+        assert.ok(!execution.includes('## 自主模式'), 'execution never carries autonomy')
+        assert.ok(!execution.includes('## 汇报模式'), 'execution never carries reporting')
+        assert.ok(!autonomyPrompt.includes('## 汇报模式'), 'autonomy never carries reporting')
+      }
     }
   }
-  assert.equal(buildPrompt('casual') + buildAutonomyPrompt('native'), '', 'casual + native is fully transparent')
+})
+
+test('reporting prompts: quiet suppresses narration, talkative reports milestones', () => {
+  const quiet = buildReportingPrompt('quiet')
+  assert.ok(quiet.includes('减少工作过程中的非必要文字汇报'))
+  assert.ok(quiet.includes('不逐条解释工具调用'))
+  assert.ok(quiet.includes('重要风险'))
+  assert.ok(quiet.includes('最终交付'))
+  assert.ok(quiet.includes('不得因寡言掩盖重要风险'))
+
+  const talkative = buildReportingPrompt('talkative')
+  assert.ok(talkative.includes('边工作边简洁汇报进度'))
+  assert.ok(talkative.includes('开始时用一两句话说明目标'))
+  assert.ok(talkative.includes('重要阶段完成'))
+  assert.ok(talkative.includes('汇报后直接继续工作'))
+  assert.ok(talkative.includes('不重复汇报相同内容'))
+  assert.ok(talkative.includes('不机械播报每次工具调用'))
+  assert.ok(talkative.includes('用户可见的助手消息'))
+  assert.ok(talkative.includes('不要把内部思考过程当成进度汇报'))
+  assert.ok(talkative.includes('不因汇报增加无意义询问'))
 })
 
 test('normalize helpers', () => {

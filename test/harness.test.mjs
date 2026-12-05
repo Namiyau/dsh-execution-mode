@@ -677,17 +677,94 @@ test('casual + native is the only fully transparent combination', async (t) => {
   assert.ok(env.registrations.sections[1].text({ session }).includes('## 自主模式'))
 })
 
+test('reporting switches independently and never revokes a foreground lease', async (t) => {
+  const session = { id: 'three-axis', header: { delegationDepth: 0 } }
+  const sessions = { get: (id) => (id === 'three-axis' ? session : undefined), list: () => [session] }
+  const env = setup(t, { defaultMode: 'foreground', defaultAutonomy: 'your-call', defaultReporting: 'quiet' }, { sessions })
+  const a = { session }
+
+  let state = await callRoute(env.route, 'state', { sessionId: 'three-axis' })
+  assert.equal(state.result.value.reporting, 'quiet')
+  assert.equal(state.result.value.reportings.length, 2)
+
+  assert.deepEqual(await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext), { kind: 'allow' })
+  state = await callRoute(env.route, 'state', { sessionId: 'three-axis' })
+  assert.equal(state.result.value.permission.state, 'granted')
+  const revision = state.result.value.revision
+
+  const switched = await callRoute(env.route, 'set-reporting', { sessionId: 'three-axis', reporting: 'talkative' })
+  assert.equal(switched.result.ok, true)
+  assert.equal(switched.result.value.reporting, 'talkative')
+  assert.equal(switched.result.value.revision, revision)
+  state = await callRoute(env.route, 'state', { sessionId: 'three-axis' })
+  assert.equal(state.result.value.mode, 'foreground')
+  assert.equal(state.result.value.autonomy, 'your-call')
+  assert.equal(state.result.value.reporting, 'talkative')
+  assert.equal(state.result.value.permission.state, 'granted')
+  assert.ok(env.registrations.sections[2].text({ session }).includes('话痨'))
+
+  await callRoute(env.route, 'set-mode', { sessionId: 'three-axis', mode: 'smart' })
+  state = await callRoute(env.route, 'state', { sessionId: 'three-axis' })
+  assert.equal(state.result.value.reporting, 'talkative')
+})
+
+test('subagents inherit reporting live and cannot switch it', async (t) => {
+  const parent = { id: 'p-report', header: { delegationDepth: 0 } }
+  const child = { id: 'c-report', header: { parentSession: 'p-report', delegationDepth: 1 } }
+  const sessions = {
+    get: (id) => (id === 'p-report' ? parent : id === 'c-report' ? child : undefined),
+    list: () => [parent, child],
+  }
+  const env = setup(t, { defaultMode: 'casual', defaultAutonomy: 'native', defaultReporting: 'quiet' }, { sessions })
+  env.registrations.listeners.get('agent/created')[0]({ agent: { session: child } })
+
+  let state = await callRoute(env.route, 'state', { sessionId: 'c-report' })
+  assert.equal(state.result.value.reporting, 'quiet')
+
+  await callRoute(env.route, 'set-reporting', { sessionId: 'p-report', reporting: 'talkative' })
+  state = await callRoute(env.route, 'state', { sessionId: 'c-report' })
+  assert.equal(state.result.value.reporting, 'talkative')
+  assert.ok(env.registrations.sections[2].text({ session: child }).includes('话痨'))
+
+  const rejected = await callRoute(env.route, 'set-reporting', { sessionId: 'c-report', reporting: 'quiet' })
+  assert.equal(rejected.result.ok, false)
+  assert.equal(rejected.result.error.code, 'subagent-inherits')
+})
+
+test('rpc rejects cross-site origins and writes to unknown sessions', async (t) => {
+  const session = { id: 'rpc-live', header: { delegationDepth: 0 } }
+  const sessions = { get: (id) => (id === 'rpc-live' ? session : undefined), list: () => [session] }
+  const env = setup(t, { defaultMode: 'casual' }, { sessions })
+
+  const crossSite = await callRoute(env.route, 'state', { sessionId: 'rpc-live' }, '127.0.0.1', {
+    host: '127.0.0.1:59772',
+    origin: 'http://evil.example',
+  })
+  assert.equal(crossSite.status, 403)
+
+  const sameSite = await callRoute(env.route, 'state', { sessionId: 'rpc-live' }, '127.0.0.1', {
+    host: '127.0.0.1:59772',
+    origin: 'http://127.0.0.1:59772',
+  })
+  assert.equal(sameSite.status, 200)
+  assert.equal(sameSite.result.ok, true)
+
+  const unknown = await callRoute(env.route, 'set-mode', { sessionId: 'not-live', mode: 'smart' })
+  assert.equal(unknown.result.ok, false)
+  assert.equal(unknown.result.error.code, 'unknown-session')
+})
+
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-function callRoute(route, endpoint, payload, remoteAddress = '127.0.0.1') {
+function callRoute(route, endpoint, payload, remoteAddress = '127.0.0.1', extraHeaders = {}) {
   const body = JSON.stringify({ type: 'client-request', rpcId: 'r1', method: endpoint, payload })
   const listeners = {}
   const request = {
     method: 'POST',
     url: `/dsh-execution-mode/${endpoint}`,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     socket: { remoteAddress },
     on(name, fn) {
       listeners[name] = listeners[name] ?? []

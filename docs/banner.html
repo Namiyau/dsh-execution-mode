@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dsh-execution-mode v0.2.0 banner</title>
+<title>dsh-execution-mode v0.2.5 banner</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:1600px;height:520px;overflow:hidden;background:#070b16}
@@ -22,9 +22,9 @@
   h1{margin:24px 0 0;font-size:54px;line-height:1.08;letter-spacing:-.035em;font-weight:750;color:#f7f9ff}
   h1 .accent{background:linear-gradient(90deg,#a8b9ff 0%,#6f8cff 40%,#45d6a7 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
   .sub{margin-top:18px;font-size:19px;line-height:1.5;color:#a6b3cf}
-  .groups{display:flex;gap:26px;margin-top:26px}
+  .groups{display:flex;gap:18px;margin-top:26px}
   .group-title{font-size:10px;letter-spacing:.16em;color:#6f7f9f;text-transform:uppercase;margin-bottom:8px}
-  .chips{display:flex;flex-wrap:wrap;gap:7px;max-width:390px}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;max-width:300px}
   .chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border:1px solid rgba(150,170,220,.16);border-radius:8px;background:rgba(255,255,255,.045);color:#d7dff2;font-size:12px;font-weight:500}
   .chip i{width:6px;height:6px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
   .meta{position:absolute;left:88px;bottom:44px;display:flex;align-items:center;gap:13px;color:#7786a3;font-size:12px;z-index:2}
@@ -45,6 +45,7 @@
   .btn .dot{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
   .btn.exec{color:#ffd08a;--c:#f5a623}
   .btn.auto{color:#8fe6c3;--c:#2fbf8f}
+  .btn.report{color:#c3d0ea;--c:#8b98ad}
   .arrow{color:#5b7cfa;font-size:14px;padding:0 2px}
   .state{font-size:11px;color:#7f8fae}
   .foot{display:flex;align-items:center;gap:8px;padding-top:12px;font-size:10.5px;color:#7182a4}
@@ -64,14 +65,15 @@
       <div class="groups">
         <div><div class="group-title" id="execLabel"></div><div class="chips" id="execChips"></div></div>
         <div><div class="group-title" id="autoLabel"></div><div class="chips" id="autoChips"></div></div>
+        <div><div class="group-title" id="reportLabel"></div><div class="chips" id="reportChips"></div></div>
       </div>
     </div>
 
     <div class="panel">
       <div class="panel-head">
         <div class="lights"><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>
-        <span class="panel-name">execution-mode / autonomy</span>
-        <span class="badge">2 AXES</span>
+        <span class="panel-name">execution / autonomy / reporting</span>
+        <span class="badge">3 AXES</span>
       </div>
       <div class="row">
         <span class="row-label">Execution</span>
@@ -84,14 +86,19 @@
         <span class="state">how proactive</span>
       </div>
       <div class="row">
-        <span class="row-label">Independent</span>
-        <span class="state">切换自主模式不会撤销前台许可</span>
+        <span class="row-label">Reporting</span>
+        <span class="btn report"><span class="dot"></span>寡言</span>
+        <span class="state">how much</span>
       </div>
-      <div class="foot"><span class="live"></span><span>two buttons</span><span>·</span><b>5 × 4 = 20 combinations</b></div>
+      <div class="row">
+        <span class="row-label">Independent</span>
+        <span class="state">切换任一按钮不会撤销前台许可</span>
+      </div>
+      <div class="foot"><span class="live"></span><span>three buttons</span><span>·</span><b>5 × 4 × 2 = 40 combinations</b></div>
     </div>
 
     <div class="meta">
-      <b>v0.2.0</b><span class="sep"></span><span>Windows</span><span class="sep"></span>
+      <b>v0.2.5</b><span class="sep"></span><span>Windows</span><span class="sep"></span>
       <span>DSH 0.2.2+</span><span class="sep"></span><span>MIT</span>
     </div>
     <div class="corner">DEEPSEEK HARNESS · PLUGIN</div>
@@ -102,27 +109,33 @@
     zh: {
       eyebrow: 'DEEPSEEK HARNESS · EXECUTION & AUTONOMY',
       title: '该在哪干，<span class="accent">就在哪干。</span><br>能自己干，<span class="accent">就别一直问。</span>',
-      sub: '五种执行方式 × 四种自主模式 · 两个按钮，互不干涉',
+      sub: '五种执行方式 × 四种自主模式 × 两种汇报模式 · 三个按钮，互不干涉',
       execLabel: '执行方式 · WHERE',
       autoLabel: '自主模式 · HOW',
+      reportLabel: '汇报模式 · HOW MUCH',
+      report: [['#8b98ad','寡言'],['#3b82f6','话痨']],
       exec: [['#8b98ad','随意'],['#5b7cfa','智能'],['#f5a623','前台'],['#2fbf8f','后台优先'],['#ff5c6c','强制后台']],
       auto: [['#8b98ad','原生'],['#3b82f6','商量着来'],['#2fbf8f','你看着办'],['#f5a623','我是智障']],
     },
     en: {
       eyebrow: 'DEEPSEEK HARNESS · EXECUTION & AUTONOMY',
       title: 'Work where it belongs.<br><span class="accent">Ask less. Ship more.</span>',
-      sub: 'Five execution modes × four autonomy modes · two independent buttons',
+      sub: 'Five execution modes × four autonomy modes × two reporting modes · three independent buttons',
       execLabel: 'EXECUTION · WHERE',
       autoLabel: 'AUTONOMY · HOW',
+      reportLabel: 'REPORTING · HOW MUCH',
+      report: [['#8b98ad','Quiet'],['#3b82f6','Talkative']],
       exec: [['#8b98ad','Casual'],['#5b7cfa','Smart'],['#f5a623','Foreground'],['#2fbf8f','Background first'],['#ff5c6c','Force background']],
       auto: [['#8b98ad','Native'],['#3b82f6','Collaborative'],['#2fbf8f','Your Call'],['#f5a623','Autopilot']],
     },
     ja: {
       eyebrow: 'DEEPSEEK HARNESS · EXECUTION & AUTONOMY',
       title: 'やる場所で、<span class="accent">やる。</span><br>自分でできるなら、<span class="accent">聞きすぎない。</span>',
-      sub: '5 つの実行モード × 4 つの自律モード · 2 つの独立ボタン',
+      sub: '5 つの実行モード × 4 つの自律モード × 2 つの報告モード · 3 つの独立ボタン',
       execLabel: '実行 · WHERE',
       autoLabel: '自律 · HOW',
+      reportLabel: '報告 · HOW MUCH',
+      report: [['#8b98ad','寡黙'],['#3b82f6','おしゃべり']],
       exec: [['#8b98ad','カジュアル'],['#5b7cfa','スマート'],['#f5a623','フォアグラウンド'],['#2fbf8f','バックグラウンド優先'],['#ff5c6c','強制バックグラウンド']],
       auto: [['#8b98ad','ネイティブ'],['#3b82f6','相談しながら'],['#2fbf8f','任せる'],['#f5a623','オートパイロット']],
     },
@@ -135,8 +148,10 @@
   document.getElementById('sub').textContent = c.sub;
   document.getElementById('execLabel').textContent = c.execLabel;
   document.getElementById('autoLabel').textContent = c.autoLabel;
+  document.getElementById('reportLabel').textContent = c.reportLabel;
   document.getElementById('execChips').innerHTML = c.exec.map(([color,label]) => `<span class="chip"><i style="--c:${color}"></i>${label}</span>`).join('');
   document.getElementById('autoChips').innerHTML = c.auto.map(([color,label]) => `<span class="chip"><i style="--c:${color}"></i>${label}</span>`).join('');
+  document.getElementById('reportChips').innerHTML = c.report.map(([color,label]) => `<span class="chip"><i style="--c:${color}"></i>${label}</span>`).join('');
 </script>
 </body>
 </html>

@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({
     const CHANNEL = '/dsh-execution-mode'
     const MODE_IDS = ['casual', 'smart', 'foreground', 'background-first', 'force-background']
     const AUTONOMY_IDS = ['native', 'collaborative', 'your-call', 'autopilot']
+    const REPORT_IDS = ['quiet', 'talkative']
 
     const ZH = {
       'mode.casual': '随意',
@@ -51,6 +52,16 @@ window.__ModuleLoader__.load({
       'amenu.hint': '独立于执行方式：只影响提问与推进方式，不改变前台许可。',
       'amenu.inherited': '子 Agent 实时继承父会话自主模式，不能单独切换。',
       'amenu.syncFailed': '自主模式未保存，已回退到上一次状态。',
+      'reporting.quiet': '寡言',
+      'reporting.talkative': '话痨',
+      'rdesc.quiet': '减少非必要文字汇报，专注完成任务。',
+      'rdesc.talkative': '边工作边简洁汇报进度，重要阶段主动说明。',
+      'reporting.switchToQuiet': '汇报模式：话痨 · 点击切换为寡言',
+      'reporting.switchToTalkative': '汇报模式：寡言 · 点击切换为话痨',
+      'reporting.inherited': '子 Agent 继承父会话汇报模式',
+      'reporting.failed': '汇报模式未保存，已回退',
+      'settings.defaultReporting': '新会话默认汇报模式',
+      'settings.reportingHint': '寡言减少过程文字，话痨在重要阶段简洁汇报；两者都不影响安全审批与最终交付。',
       'settings.defaultAutonomy': '新会话默认自主模式',
       'settings.autonomyHint': '执行方式决定“在哪干”，自主模式决定“多主动”。随意 + 原生 = 完全恢复插件无干预。',
       'switch.effective': '已生效',
@@ -128,6 +139,16 @@ window.__ModuleLoader__.load({
       'amenu.hint': 'Independent of the execution mode: changes how the agent asks and proceeds, never the foreground permit.',
       'amenu.inherited': 'Subagents inherit the parent autonomy live and cannot switch it.',
       'amenu.syncFailed': 'Autonomy not saved; reverted to the previous state.',
+      'reporting.quiet': 'Quiet',
+      'reporting.talkative': 'Talkative',
+      'rdesc.quiet': 'Fewer progress messages; focus on the work.',
+      'rdesc.talkative': 'Brief progress updates at milestones while continuing.',
+      'reporting.switchToQuiet': 'Reporting: Talkative · click to switch to Quiet',
+      'reporting.switchToTalkative': 'Reporting: Quiet · click to switch to Talkative',
+      'reporting.inherited': 'Subagents inherit the parent reporting mode',
+      'reporting.failed': 'Reporting not saved; reverted',
+      'settings.defaultReporting': 'Default reporting for new sessions',
+      'settings.reportingHint': 'Quiet reduces narration; Talkative adds brief milestone updates. Neither changes safety approvals or final delivery.',
       'settings.defaultAutonomy': 'Default autonomy for new sessions',
       'settings.autonomyHint': 'Execution decides where to work; autonomy decides how proactive to be. Casual + Native restores the untouched plugin state.',
       'switch.effective': 'Applied',
@@ -199,6 +220,9 @@ window.__ModuleLoader__.load({
 .dem-trigger[data-autonomy="collaborative"],.dem-item[data-autonomy="collaborative"]{--dem-accent:var(--dsw-static-blue-400)}
 .dem-trigger[data-autonomy="your-call"],.dem-item[data-autonomy="your-call"]{--dem-accent:var(--dsw-static-green-500)}
 .dem-trigger[data-autonomy="autopilot"],.dem-item[data-autonomy="autopilot"]{--dem-accent:var(--dsw-static-amber-500)}
+.dem-trigger[data-reporting="quiet"]{--dem-accent:var(--dsw-static-neutral-500)}
+.dem-trigger[data-reporting="talkative"]{--dem-accent:var(--dsw-static-blue-400)}
+.dem-report{width:26px;padding:0 6px;justify-content:center}
 .dem-autonomy-hint{margin:0 6px 4px;padding:4px 10px 2px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary)}
 .dem-menu{position:fixed;z-index:2147483000;box-sizing:border-box;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:6px;box-shadow:0 12px 32px var(--dsw-alias-bg-mask-2)}
 .dem-menu-head{padding:6px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary)}
@@ -259,6 +283,8 @@ window.__ModuleLoader__.load({
       collaborative: 'M2.2 2.8h7.4a.9.9 0 01.9.9v4a.9.9 0 01-.9.9H5.4L3.2 10.8V8.6h-1a.9.9 0 01-.9-.9v-4a.9.9 0 01.9-.9zm8.6 2.4h2.1a.9.9 0 01.9.9v3.6a.9.9 0 01-.9.9h-.7v1.9l-2-1.9H7.2a.9.9 0 01-.9-.9v-.9h4.5V5.2z',
       'your-call': 'M2.2 13.4l1.1-3.4 6-6 2.3 2.3-6 6-3.4 1.1zm8.1-9.8l1.4-1.4 2.3 2.3-1.4 1.4-2.3-2.3z',
       autopilot: 'M8 1.6c2.1 1.3 3.4 3.6 3.4 6.1l-1.7 1.7H6.3L4.6 7.7c0-2.5 1.3-4.8 3.4-6.1zM6.3 10.6h3.4L8 13.4l-1.7-2.8zM3.2 8.2l1.3 1.3-1.9 1.9-.7-2.5 1.3-.7zm9.6 0l1.3.7-.7 2.5-1.9-1.9 1.3-1.3z',
+      quiet: 'M2.4 2.8h11.2a.9.9 0 01.9.9v5.2a.9.9 0 01-.9.9H7.2l-2.8 2.3v-2.3H2.4a.9.9 0 01-.9-.9V3.7a.9.9 0 01.9-.9zm2.1 3.6a.9.9 0 100 1.8.9.9 0 000-1.8z',
+      talkative: 'M2.4 2.8h11.2a.9.9 0 01.9.9v5.2a.9.9 0 01-.9.9H7.2l-2.8 2.3v-2.3H2.4a.9.9 0 01-.9-.9V3.7a.9.9 0 01.9-.9zm1.6 2.1v1.2h7.2V4.9H4zm0 2.2v1.2h5.4V7.1H4z',
     }
 
     function Icon({ name, size = 14 }) {
@@ -345,9 +371,14 @@ window.__ModuleLoader__.load({
         const [state, setState] = useState(null)
         const [confirmed, setConfirmed] = useState(null)
         const [failed, setFailed] = useState(false)
+        const seqRef = useRef(0)
         const refresh = useCallback(() => {
           if (typeof sessionId !== 'string' || sessionId.length === 0) return
+          // Only the newest state response may win: a slow reply from an older
+          // request or a previous session must not overwrite fresher state.
+          const seq = ++seqRef.current
           rpcCall('state', { sessionId }).then((value) => {
+            if (seq !== seqRef.current) return
             if (value) {
               setState(value)
               setConfirmed(typeof value.mode === 'string' ? value.mode : null)
@@ -358,6 +389,7 @@ window.__ModuleLoader__.load({
           })
         }, [sessionId])
         useEffect(() => {
+          seqRef.current += 1
           setState(null)
           setConfirmed(null)
           setFailed(false)
@@ -767,6 +799,79 @@ window.__ModuleLoader__.load({
       }
 
       /* ------------------------------------------------------------ */
+      /* Reporting toggle (icon only)                                 */
+      /* ------------------------------------------------------------ */
+
+      function ReportingControl(props) {
+        const t = typeof props.t === 'function' ? props.t : translate
+        const sessionId = props.sessionId
+        const [state, setState, , refresh] = useExecutionState(sessionId)
+        const [syncError, setSyncError] = useState('')
+        const [switchState, setSwitchState] = useState('idle')
+        const reporting = state?.reporting ?? 'quiet'
+        const inherited = state?.inherited === true
+        const target = reporting === 'quiet' ? 'talkative' : 'quiet'
+        const label = t(`reporting.${reporting}`)
+
+        useEffect(() => {
+          if (switchState !== 'effective' && switchState !== 'failed') return undefined
+          const timer = setTimeout(() => {
+            setSwitchState('idle')
+            setSyncError('')
+          }, 1500)
+          return () => clearTimeout(timer)
+        }, [switchState])
+
+        const toggle = () => {
+          if (!sessionId) return
+          if (inherited) {
+            setSyncError(t('reporting.inherited'))
+            setSwitchState('failed')
+            return
+          }
+          const previous = reporting
+          setSyncError('')
+          setSwitchState('pending')
+          setState((current) => (current ? { ...current, reporting: target } : current))
+          rpcCall('set-reporting', { sessionId, reporting: target }).then((value) => {
+            if (value && value.reporting === target) {
+              setSwitchState('effective')
+              refresh()
+              return
+            }
+            setState((current) => (current ? { ...current, reporting: previous } : current))
+            setSwitchState('failed')
+            setSyncError(t('reporting.failed'))
+            refresh()
+          })
+        }
+
+        const title = syncError
+          ? `${t('reporting.' + reporting)} · ${syncError}`
+          : inherited
+            ? `${t('reporting.inherited')} · ${label}`
+            : (target === 'quiet' ? t('reporting.switchToQuiet') : t('reporting.switchToTalkative'))
+        const glyph = switchState === 'effective' ? '✓' : switchState === 'failed' ? '!' : ''
+
+        return h('button', {
+          type: 'button',
+          className: 'dem-trigger dem-report',
+          'data-reporting': reporting,
+          'data-switch': switchState,
+          'data-dsh-execution-mode': 'reporting-trigger',
+          'aria-pressed': reporting === 'talkative' ? 'true' : 'false',
+          'aria-label': title,
+          title,
+          onClick: toggle,
+        },
+        h('span', { className: 'dem-glyph' }, h(Icon, { name: reporting, size: 15 })),
+        glyph
+          ? h('span', { className: 'dem-switch-badge', 'data-state': switchState }, glyph)
+          : null,
+        )
+      }
+
+      /* ------------------------------------------------------------ */
       /* Settings page                                                */
       /* ------------------------------------------------------------ */
 
@@ -837,6 +942,7 @@ window.__ModuleLoader__.load({
             settings: {
               defaultMode: settings.defaultMode,
               defaultAutonomy: settings.defaultAutonomy,
+              defaultReporting: settings.defaultReporting,
               idleThresholdSec: Number(settings.idleThresholdSec),
               protectGames: settings.protectGames,
               protectVideo: settings.protectVideo,
@@ -903,6 +1009,17 @@ window.__ModuleLoader__.load({
                 value: settings.defaultAutonomy ?? 'your-call',
                 onChange: (event) => patch({ defaultAutonomy: event.target.value }),
               }, AUTONOMY_IDS.map((id) => h('option', { key: id, value: id }, t(`autonomy.${id}`)))),
+            ),
+            h('div', { className: 'dem-row' },
+              h('div', {},
+                h('div', { className: 'dem-row-label' }, t('settings.defaultReporting')),
+                h('div', { className: 'dem-row-hint' }, t('settings.reportingHint')),
+              ),
+              h('select', {
+                className: 'dem-control',
+                value: settings.defaultReporting ?? 'quiet',
+                onChange: (event) => patch({ defaultReporting: event.target.value }),
+              }, REPORT_IDS.map((id) => h('option', { key: id, value: id }, t(`reporting.${id}`)))),
             ),
             h('div', { className: 'dem-row' },
               h('div', {},
@@ -1007,7 +1124,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return { ModeControl, AutonomyControl, SettingsSection, translate }
+      return { ModeControl, AutonomyControl, ReportingControl, SettingsSection, translate }
     }
 
     return {
@@ -1037,6 +1154,13 @@ window.__ModuleLoader__.load({
           order: 41,
           locale: NS,
         }, client.AutonomyControl))
+
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left',
+          id: 'execution-reporting',
+          order: 42,
+          locale: NS,
+        }, client.ReportingControl))
 
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',

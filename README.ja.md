@@ -16,15 +16,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.5-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%E2%80%93%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-72%2F72-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-77%2F77-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.0">ダウンロード</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.5">ダウンロード</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/TEST-REPORT.md">テストレポート</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/blob/main/CHANGELOG.md">変更履歴</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">Issue</a>
@@ -54,7 +54,7 @@
 | 🧭 | **タスク適性ルーティング** | 新規タブ、既存タブ、プロジェクトテスト、Windows バックグラウンド、フォアグラウンド協調で適したツールを選択 |
 | 👥 | **サブエージェントの厳格な継承** | depth > 0 のセッションは親にリアルタイム追従。親の切替で子の許可を失効。Fork は独立 |
 | 🪟 | **Windows アクティビティ認識** | アイドル / 軽度 / 継続的 / 高リスク / 不明。スクリーンショット、キー入力、ウィンドウ タイトルは取得しない |
-| 🧪 | **再現可能なテスト** | React/jsdom のインタラクションを含む 72 件の回帰テスト。実際の DSH Schema とパッケージ適用も検証 |
+| 🧪 | **再現可能なテスト** | React/jsdom のインタラクションを含む 77 件の回帰テスト。実際の DSH Schema とパッケージ適用も検証 |
 
 ## 5 つのモード
 
@@ -90,16 +90,17 @@
 
 ボタンには簡潔な状態を表示します：`…` 現在の動作の終了待ち、`✓` 適用済み、`!` 失敗して Host 確認値へ戻る。キャンセルに応答しないツールを強制終了はしません。プラグインは以降のフォアグラウンド ディスパッチを止め、許可を解放するだけです。
 
-## 2 つの独立した軸（v0.2.0）
+## 3 つの独立した軸（v0.2.5）
 
-入力欄の左に 2 つのボタンがあり、互いに干渉しない次元を制御します：
+入力欄の左に 3 つのボタンがあり、互いに干渉しない次元を制御します：
 
 | ボタン | 決めること | 選択肢 |
 | --- | --- | --- |
 | 実行方式 | どこで作業するか | カジュアル / スマート / フォアグラウンド / バックグラウンド優先 / 強制バックグラウンド |
 | 自律モード | どれだけ主体的か | ネイティブ / 相談しながら / 任せる / オートパイロット |
+| 報告モード | 過程でどれだけ話すか | 寡黙 / おしゃべり |
 
-- 2 つのボタンは独立して保存・切替・継承されます。自律モードの切替で前台許可が失効したり、実行中のツールがキャンセルされたり、実行方式が変わることはありません。
+- 3 つのボタンは独立して保存・切替・継承されます。どれを切り替えても前台許可が失効せず、実行中のツールがキャンセルされず、他の 2 軸も変わりません。
 - **カジュアル + ネイティブ** が唯一の完全無干渉の組み合わせです。それ以外は少なくとも 1 つのプロンプト段落を注入します。
 - 新規ユーザーは **カジュアル + 任せる** が既定。既存設定は旧実行モードから自律モードを導出し、従来の挙動を保ちます。
 
@@ -131,6 +132,17 @@
 - 依頼されていない範囲拡大や抽象化、設定層、互換層、テストマトリクスを追加しない。
 - 検証の強度はリスクに合わせる。実際の納品を優先。
 - 自律度が高いほど、独立した判断・単純さ・継続・実成果を重視するが、品質・安全・承認要件は犠牲にしない。
+
+### 2 つの報告モード
+
+| モード | 動作 |
+| --- | --- |
+| 寡黙（既定） | 過程の不要な文字を減らす。重要なリスク、本当の詰まり、必要な承認、最終納品のみ説明 |
+| おしゃべり | 開始時に目標を簡潔に説明。重要な段階の完了、発見、修正、テスト、受け入れ時に主動的に報告し、そのまま続行 |
+
+- 3 つ目のボタンはアイコンのみ。1 クリックで切替、ホバーで現在モードと切替説明を表示し、文字幅を常時占有しません。
+- 報告モードは過程の文字だけを調整します。ツールログ、安全承認、必要なエラーを隠さず、内部思考を進捗として扱いません。
+- 報告モードの切替で前台許可が失効せず、modeRevision が増えず、実行中のツールがキャンセルされません。次のプロンプト組み立てで反映されます。
 
 > フォアグラウンド確認は実際の画面/キーボード使用に対するもので、**設計や計画の承認ではありません**。
 
@@ -189,7 +201,7 @@
 
 ### Release からインストール（推奨）
 
-1. [v0.2.0 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.0) を開き、`dsh-execution-mode-0.2.0.tgz` をダウンロードして任意の場所に展開します。
+1. [v0.2.5 Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.5) を開き、`dsh-execution-mode-0.2.5.tgz` をダウンロードして任意の場所に展開します。
 2. DeepSeek Harness の **設定 → プラグイン → プラグインを追加** で、展開したディレクトリを選択します。
 3. 新しいセッションを作成すると、入力欄の左に実行モード ボタンが表示され、設定に「実行モード」が現れます。
 
@@ -239,7 +251,7 @@ npm test
 npm run probe
 ```
 
-- 72 件の回帰テスト：`npm test`。UI ケースには React 19 + jsdom が必要で、`DEM_RENDER_DIR` を一時ディレクトリに向けます。
+- 77 件の回帰テスト：`npm test`。UI ケースには React 19 + jsdom が必要で、`DEM_RENDER_DIR` を一時ディレクトリに向けます。
 - リアルタイム アクティビティ サンプリング：`npm run probe`。
 - 詳細なケースと、実測 / シミュレーション / 未検証の境界は [TEST-REPORT.md](TEST-REPORT.md) を参照。
 - バージョン変更は [CHANGELOG.md](CHANGELOG.md) を参照。
@@ -255,7 +267,7 @@ dsh-execution-mode/
 ├─ scripts/activity.ps1  Windows ネイティブ アクティビティ サンプリング
 ├─ locale/               プラグイン ページの文言（zh / en）
 ├─ docs/                 Banner、UI プレビュー、プレビュー ソース
-├─ test/                 72 件の回帰テストとリアルタイム サンプリング
+├─ test/                 77 件の回帰テストとリアルタイム サンプリング
 ├─ CHANGELOG.md
 └─ TEST-REPORT.md
 ```

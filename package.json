@@ -1,7 +1,7 @@
 {
   "name": "dsh-execution-mode",
-  "version": "0.2.0",
-  "description": "Execution & Autonomy Control for DeepSeek Harness: five execution modes plus four independent autonomy modes, live switching, Windows activity awareness and task-suitability routing.",
+  "version": "0.2.5",
+  "description": "Execution & Autonomy Control for DeepSeek Harness: five execution modes, four autonomy modes and two reporting modes, live switching, Windows activity awareness and task-suitability routing.",
   "keywords": [
     "dsh",
     "deepseek-harness",

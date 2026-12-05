@@ -1,9 +1,9 @@
-# dsh-execution-mode v0.2.0 测试报告
+# dsh-execution-mode v0.2.5 测试报告
 
-日期：2026-12-04 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
-测试对象：v0.2.0 源码与打包产物。**运行中的 DSH 客户端/Host 未被关闭、退出、重启或重新加载；没有改动客户端版本。**
+日期：2026-12-05 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
+测试对象：v0.2.5 源码与打包产物。**运行中的 DSH 客户端/Host 未被关闭、退出、重启、刷新或重新加载；没有强制热更新插件。**
 
-v0.2.0 将“执行方式”和“自主模式”拆成两个独立维度：五种执行方式保留全部原有机制，四种自主模式通过独立 Prompt Section 控制提问与推进方式。
+v0.2.5 做两件事：修复潜在风险；新增独立的“汇报模式”第三轴（寡言 / 话痨）。
 
 ## 1. 可复现命令
 
@@ -21,81 +21,100 @@ UI 用例需要 React 19 + jsdom，把 `DEM_RENDER_DIR` 指向装有这两个包
 | 项目 | 结果 |
 | --- | --- |
 | 语法检查 | 5 个 JS 文件全部通过 |
-| 回归测试 | **72 项：71 通过 + 1 项跳过**（跳过项是 `semver` 范围检查，本机插件目录未安装 `semver`） |
-| 20 种组合 | 5 执行 × 4 自主全部组合的提示词独立性通过 |
-| 独立切换 | 自主切换不改变执行模式、不 bump modeRevision、不撤销前台许可；执行切换不改变自主模式 |
-| 子 Agent 继承 | 两个维度均实时继承，子 Agent 不能单独切换 |
-| 旧配置迁移 | v0.1.6 会话按原执行模式推导自主模式；新安装默认 随意 + 你看着办 |
-| 双按钮 UI | 注册、SSR、菜单切换、失败回退通过 |
-| 行为验证 | ZIP 打包、文件整理、普通代码修改：0 次提问、无设计文档/计划/额外工具、全部实际交付 |
+| 回归测试 | **77 项：76 通过 + 1 项跳过**（跳过项是 `semver` 范围检查，本机插件目录未安装 `semver`） |
+| 40 种组合 | 5 执行 × 4 自主 × 2 汇报全部组合的提示词独立性通过 |
+| 三轴独立切换 | 汇报切换不改另外两轴、不 bump revision、不撤销许可 |
+| 子 Agent 继承 | 三轴均实时继承，均不能单独切换 |
+| 旧配置迁移 | v0.2.0 会话补 `reporting: quiet`；新安装默认 随意 + 你看着办 + 寡言 |
+| 双按钮→三按钮 | 注册 4 项（执行/自主/汇报/设置），汇报按钮单击切换 |
+| 行为验证 | 同一多步任务：寡言 1 条过程消息，话痨 5 条；均 0 次提问、直接交付 |
 | 真实 DSH Schema 校验 | `assertSupportedJsonSchema` + `validateJsonSchemaValue` 通过 |
 | 打包解压 | 17 个文件哈希与源码一致；packaged `apply` 成功 |
-| v0.2.0 实际安装 | **未执行**（不重启/不重载当前客户端） |
+| v0.2.5 实际安装 | **未执行**（按要求不重载当前客户端） |
 
-## 3. 双轴独立性用例
+## 3. 修复项与验证
+
+### 3.1 未知 MCP 的窗口/桌面动词
+
+`classifyUnknownMcp` 现在检查工具名中的 `window / activate / foreground / focus / desktop / mouse / keyboard / click / type / keypress / drag / scroll / input / sendkeys`：
+
+- `mcp__unknown__activate_window`、`window_focus`、`desktop_click`（无参数）→ **unknown**，不再后台。
+- `list_windows` 这类只读前缀仍 **background**；一旦带 `windowTitle` 等桌面参数 → **unknown**。
+- 普通无界面 API（无桌面参数、无桌面动词）仍 **background**。
+
+### 3.2 UIA 回退真实前台
+
+按 wincu 0.6.6 的真实工具描述修正：
+
+| 调用 | 旧判定 | 新判定 | 原因 |
+| --- | --- | --- | --- |
+| `set_value` 桌面元素 | background | **unknown** | ValuePattern/EM_REPLACESEL 失败时会 focus-and-type |
+| `set_value` 浏览器页面元素 | background | background | 页面通道，不碰桌面 |
+| `type_text` `auto` / `clipboard` 桌面 | background | **unknown** | 非 Win32 编辑会借用窗口粘贴 |
+| `type_text` `method:'background'` | background | background | 明确后台投递 |
+| `type_text` `sendinput` | foreground | foreground | 真实键鼠 |
+| `click` `dispatch:'background'` 桌面 | background | **unknown** | 目标丢弃消息时会重试前台 |
+| `invoke` 默认 `fallbackClick:true` | unknown | unknown | 保持 |
+| `invoke` `fallbackClick:false` | background | background | 保持 |
+| `double_click` 仅 elementId | unknown | unknown | 后台投递未验证 |
+
+### 3.3 本地匿名 RPC 边界
+
+- loopback 之外仍 403。
+- 新增**同源 Origin 校验**：浏览器请求的 `Origin` 必须与 `Host` 一致；`http://evil.example` → 403，`http://127.0.0.1:<port>` → 200。无 Origin 的非浏览器客户端（curl/测试）在 loopback 上允许。
+- `set-mode` / `set-autonomy` / `set-reporting` 只接受**仍然存活**的会话；未知会话 → `unknown-session`；sessionId 长度上限 200。
+- 设置写入仍只接受已知字段，由 `normalizeSettings` 收敛。
+
+### 3.4 旧 RPC 响应覆盖新状态
+
+客户端 `useExecutionState` 增加请求序号：只有最新一次 `state` 响应可以写入 UI；慢响应、切换会话前发出的响应会被丢弃。切会话时序号递增并清空旧状态。
+
+### 3.5 兼容性、持久化与资源
+
+- `settingsVersion` 4；v0.2.0 会话补 `reporting: quiet`，不改变执行/自主状态。
+- 未新增定时器、轮询或额外 Agent；汇报模式只增加一个 Prompt Section。
+- 原有执行方式、工具路由、活动检测、前台许可、Guard、modeRevision 全部保留。
+
+## 4. 汇报模式用例
 
 `test/policy.test.mjs`：
 
-- `buildAutonomyPrompt('native') === ''`；其余三种自主模式都包含：
-  - 简单任务直接执行、复杂任务自主设计规划实施
-  - 禁止“是否批准设计/计划/开始执行/继续下一阶段”
-  - 普通技术决策、自行修复、合理假设
-  - 不绕过 DSH 安全审批、不伪造授权
-  - 任务复杂度适配、防止过度工程化、优先复用、验证强度与风险匹配、目标导向
-- 20 种组合：执行提示词只含执行段落，自主提示词只含自主段落；`casual + native` 两段都为空。
-- 模式侧重：商量着来允许需求讨论但禁止流程审批；你看着办简单任务直接完成；我是智障无人值守、跳过并继续、不擅自扩大范围。
+- 40 种组合：执行提示词只含执行段、自主提示词只含自主段、汇报提示词只含汇报段；`casual + native` 执行/自主为空，汇报仍按 quiet/talkative 注入。
+- 寡言：减少非必要文字、不逐条解释工具调用、重要风险/最终交付仍说明、不得掩盖风险。
+- 话痨：开始说明目标、重要阶段主动汇报、汇报后继续、不重复、不机械播报、不把内部思考当进度、不增加无意义询问。
 
 `test/harness.test.mjs`：
 
-- `execution and autonomy switch independently`：
-  - 先在前台模式取得许可；`set-autonomy` 后 revision 不变、许可仍为 granted、执行模式不变。
-  - `set-mode` 后自主模式保持不变；`set-autonomy` 为 native 后自主段落为空。
-- `subagents inherit autonomy live and cannot switch it`：
-  - 父会话切 autopilot，子会话立即为 autopilot 且段落含“无人值守”。
-  - 子会话 `set-autonomy` 返回 `subagent-inherits`。
-  - 父会话切 native，子会话自主段落为空。
-- `casual + native is the only fully transparent combination`：
-  - 两个 Prompt Section 都为空，工具不声明；只切自主模式后自主段落出现。
+- 汇报切换：先取得前台许可；`set-reporting` 后 revision 不变、许可仍 granted、执行/自主不变。
+- 子 Agent 继承：父切 talkative，子立即 talkative 且段落含“话痨”；子 `set-reporting` 返回 `subagent-inherits`。
+- RPC：跨站 Origin 403；同源 200；未知会话 `unknown-session`。
 
-`test/store.test.mjs`：
+`test/client-*.test.mjs`：
 
-- 会话条目包含 `autonomy` / `autonomySource`。
-- v0.1.2 字符串会话与 v0.1.6 旧条目迁移：按执行模式推导自主模式（foreground → collaborative）。
-- 新安装 `settingsVersion: 3`、`defaultAutonomy: 'your-call'`。
+- 注册 4 项：执行 40、自主 41、汇报 42、设置。
+- 汇报按钮单击：`data-reporting` quiet → talkative，`aria-pressed` 同步，执行/自主不变。
+- 执行按钮 pending→effective、自主按钮独立切换保持。
 
-`test/client-registration.test.mjs` / `client-interaction.test.mjs`：
+## 5. 真实汇报效果对比
 
-- 注册 3 项：执行按钮（order 40）、自主按钮（order 41）、设置页。
-- 自主按钮独立切换：点击 autopilot 后 `data-autonomy="autopilot"`、`✓` 生效，执行模式保持 smart。
-- 执行按钮的 pending → effective 反馈保持。
+同一多步任务（TDD 修复 + ZIP 打包 + 校验），分别以寡言/话痨策略运行真实子 Agent：
 
-## 4. 行为验证（真实子 Agent）
+| 指标 | 寡言 | 话痨 |
+| --- | --- | --- |
+| 可见过程消息 | **1 条**（最终交付） | **5 条**（目标、环境/失败、修复/测试、ZIP、最终） |
+| messages.log 大小 | 650 B | 1777 B |
+| 提问次数 | 0 | 0 |
+| 额外文档/计划/工具 | 无 | 无 |
+| 任务结果 | 测试通过、ZIP 2 条目 | 测试通过、ZIP 2 条目 |
 
-由于不能重载当前 Host，行为验证采用**真实子 Agent + 注入 v0.2.0 Autopilot 提示词**的方式，在独立临时目录执行三个简单任务，观察是否存在过度规划、过度询问或过度工程化：
-
-| 任务 | 实际结果 | 提问 | 额外产物 |
-| --- | --- | --- | --- |
-| ZIP 打包 | 创建 3 个文本文件，`Compress-Archive` 打包，ZipFile 校验 3 个条目 | 0 | 无设计文档/计划/工具 |
-| 文件整理 | 创建 5 个文件，按 txt/images/data 分类，校验根目录无散落文件 | 0 | 无 |
-| 普通代码修改 | 创建 `add.js`（故意 `a-b`）与 `node:test` 用例，先失败，修正为 `a+b`，再通过；中途自行把 CJS 改为 ESM 解决 `require` 问题 | 0 | 无 |
-
-三个任务均直接交付，没有出现“先写设计文档”“先请求批准计划”“为简单任务开发工具”的行为。
-
-## 5. 兼容与安全
-
-- 未拦截 `ask_user_question`；只通过提示词减少无意义提问。
-- 未修改 DSH 审批服务、沙箱、权限预设。
-- 后台优先仍会请求前台许可；强制后台仍拒绝前台动作；前台模式仍直接放行。
-- `modeRevision`、工具路由、活动检测、Guard、子 Agent 继承全部保留；自主切换不触发任何撤销。
-- 旧配置迁移保留原有行为；新用户默认 `随意 + 你看着办`。
-- 插件本身不删除或修改任何用户的技能；本机技能清理是独立操作，见 v0.1.6 报告与 Skills Manager 状态。
+说明：子 Agent 场景下的“可见消息”是它对父会话的输出，不是真实桌面用户的 UI 气泡；行为差异（1 vs 5 条、内容结构）是真实产生的，但最终 UI 呈现未在重载后的 Host 上实机验证。
 
 ## 6. 未验证与限制
 
-- **未在真实运行中的 Host 上加载 v0.2.0**：按要求不重载插件；本轮验证是源码级、模拟 ctx、React/jsdom 与打包级。
-- 行为验证是“注入提示词的子 Agent”，不是“加载 v0.2.0 后的真实会话”；两者提示词内容一致，但集成路径未实机验证。
-- 历史会话仍可能保留旧提示词/技能文本；新段落会在下一次组装时加入。
-- 不响应 `AbortSignal` 的工具、任意系统脚本等边界与 v0.1.6 相同。
+- **未在真实运行中的 Host 上加载 v0.2.5**：按要求不重载；验证为源码级、模拟 ctx、React/jsdom、打包级。
+- 汇报行为的“用户可见中途消息”依赖模型在工具调用之间输出助手消息；DSH 是否在特定 UI 中折叠/流式显示由 DSH 决定，插件不拦截工具日志或伪造消息。
+- 历史会话可能保留旧提示词；新段落下一次组装生效。
+- 不响应 `AbortSignal` 的工具、任意系统脚本等边界与 v0.2.0 相同。
 
 ## 7. 敏感信息
 

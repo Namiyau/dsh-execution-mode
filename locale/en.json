@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Execution mode",
-    "description": "Dual-axis Execution & Autonomy Control for DeepSeek Harness: five execution modes (Casual / Smart / Foreground / Background first / Force background) decide where to work, and four autonomy modes (Native / Collaborative / Your Call / Autopilot) decide how proactive to be. The two buttons switch and inherit independently; execution keeps tool routing, activity awareness, foreground grants and the guard, while autonomy reduces process approvals and over-engineering through the dynamic prompt without bypassing safety approvals. Casual + Native is the only fully transparent combination."
+    "description": "Three-axis Execution, Autonomy & Reporting Control for DeepSeek Harness: five execution modes decide where to work, four autonomy modes decide how proactive to be, and two reporting modes (Quiet / Talkative) decide how much progress text appears. The three buttons switch and inherit independently; execution keeps tool routing, activity awareness, foreground grants and the guard; autonomy reduces process approvals and over-engineering; reporting only changes narration, never safety approvals or final delivery."
   }
 }
