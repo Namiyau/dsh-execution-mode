@@ -1,0 +1,123 @@
+# dsh-execution-mode 技術ノート
+
+> バージョン `0.2.5`。実装と境界の説明です。ユーザー向けの紹介は [README](../README.ja.md) を参照してください。
+
+## 1. アーキテクチャ
+
+独立した DSH バンドルで、実行時依存はありません：
+
+```text
+index.js       Host：3 つのプロンプトセクション、ゲート、ガード、許可/排他、RPC、アクティビティ
+client.js      クライアント：入力欄の 3 ボタン + 設定セクション
+lib/policy.js  純粋なポリシー：モード、プロンプト、アクティビティ、ツールリスク、シーン
+lib/activity.js PowerShell プローブ、10 秒履歴、エージェント入力マスク
+lib/store.js   設定・セッション 3 軸・診断ログの原子的永続化
+scripts/activity.ps1  Windows ネイティブのアクティビティサンプリング
+```
+
+Host は `@deepseek-ai/*` を import しないため、ローカルリンクでも読み込めます。
+
+## 2. 3 つの独立軸
+
+| 軸 | セッションフィールド | プロンプトセクション | order |
+| --- | --- | --- | --- |
+| 実行方式 | `mode` | `dsh-execution-mode` | 2990 |
+| 自律モード | `autonomy` | `dsh-execution-mode-autonomy` | 2991 |
+| 報告モード | `reporting` | `dsh-execution-mode-reporting` | 2992 |
+
+- 各セクションは自分の軸だけを読みます。1 つを切り替えても他の 2 つのプロンプトは変わりません。
+- `casual` 実行と `native` 自律は空セクション。報告モードはどちらも短いセクションを返します（既定 `quiet`）。
+- したがって「カジュアル + ネイティブ」は 2 軸が無注入という意味で、プラグイン全体が無干渉という意味ではありません。
+
+## 3. セッション状態と継承
+
+- セッション項目：`{ mode, source, autonomy, autonomySource, reporting, reportingSource }`。
+- source：`user`（明示）、`inherit`（親に追従）、`migrate`（旧版移行）。
+- サブエージェント（`delegationDepth > 0`）は親チェーンをリアルタイム解決し、自身の古い上書きを無視。Fork（depth 0）は作成時にスナップショットし、その後は独立。
+- 移行：
+  - v0.1.2 文字列 → `mode + user`；
+  - v0.1.6 → 旧実行モードから自律を導出（casual→native、smart/background-first→your-call、foreground→collaborative、force-background→autopilot）；
+  - v0.2.0 → `reporting: quiet` を補完（`migrate`）。
+- 新規インストール既定：`casual + your-call + quiet`、`settingsVersion` 4。
+
+## 4. modeRevision
+
+- セッションごとに revision トークン。サブエージェントは親チェーンを合成。
+- **実行方式**の実変更は revision を進め、開いている確認、キュー内操作、一時許可、許可済み未ディスパッチを無効化。実行中の前面呼び出しには協調的 `AbortSignal`。
+- **自律 / 報告**の切替は revision を進めず、許可を失効させず、ツールをキャンセルしません。次のプロンプト組み立てで反映。
+- 現在モードの再選択は進めません。既定変更は影響するセッションだけ無効化。
+
+## 5. 前面許可、排他、ガード
+
+- 許可種別：`auto`（スマート）と `explicit`（ユーザー明示）。
+- `auto` は `active/high` で失効。`explicit` はユーザーが操作中でも繰り返し失効しません。
+- 許可はセッション・タスク・modeRevision に紐づき、`turn/end`、`agent/error`、破棄、実行方式切替、TTL で失効。
+- セッション間の意思決定排他 + セッション許可 + 同一セッション直列化。
+- `ctx.tools.guard` は強制バックグラウンドで前面/不明リスクを同期拒否し、異常時はフェイルクローズ。
+- `tools/pre-execute` が判断と確認、`tools/execute` が協調キャンセルと stale チェック。
+- **サンドボックスではありません**：識別可能な管理対象ツールと明確な証拠のある GUI スクリプトのみ対象。
+
+## 6. ツールリスク分類
+
+名前ではなく実際の引数と対象意味で分類：
+
+- Copylee：キャプチャ/待機は背面、クリック/入力/キー/スクロールは前面。`app_type` は UIA 要素なら背面、`mode:keys`/座標は前面。
+- `app_call`：読み取り/`--help` は背面、GUI 対象は前面、不明は不明。
+- wincu：
+  - `browserTab` + ページ座標/要素 = ブラウザ経路、背面；
+  - `browserTab` なし（または `"desktop"`）の `x/y` = 実デスクトップ、前面；
+  - `launch_app` `desktop:"background"` 背面、`current`/省略は前面；
+  - `invoke` 既定 `fallbackClick:true` は不明、`false` は背面；
+  - `set_value` デスクトップ対象は不明（focus-and-type フォールバック）、ページ要素は背面；
+  - `type_text` `background` 背面、`sendinput` 前面、`auto`/`clipboard` デスクトップは不明；
+  - `click` `dispatch:'background'` デスクトップは不明（前面再試行あり）；
+  - `double_click` elementId のみは不明。
+- Playwright：ページ操作は背面、`browser_run_code_unsafe` は headed/launch/focus の証拠で判断、読めないコードは不明。
+- 未知 MCP：デスクトップ引数も browser/page/tab 意味もなければ背面。デスクトップ引数、デスクトップ動詞（window/activate/focus/desktop/mouse/…）、browser/page/tab 名は不明。読み取り接頭辞（list/get/…）は背面。
+- スクリプト：`git/npm/node/tsc/python` は背面、明示 headed/可視 GUI は前面、Playwright/Puppeteer は既定 headless。
+
+## 7. アクティビティモデル
+
+- 5 段階：`idle / light / active / high / unknown`。
+- 既定アイドル閾値 15 秒、直近 10 秒の入力回数も併用。
+- たまの 1 回は `light` でスマートは前面許可。継続入力は `active`。
+- シーンは証拠が必要：全画面 + ゲームプロセス、会議タイトル、プレイヤーなど。プロセス名だけでは高リスクにしない。
+- エージェント自身の模擬入力はアイドル基準とマスクで分離。不明時は `unknown` で保守的。
+- スマートセッションがある間だけ 2〜2.5 秒間隔でメタデータをサンプリング。スクリーンショット、キー、タイトルは取得しません。
+
+## 8. ローカル RPC
+
+- ルート：`/dsh-execution-mode/<endpoint>`、POST + `application/json`。
+- loopback のみ（127.0.0.1 / ::1 / ::ffff:127.0.0.1）。
+- ブラウザ要求は `Origin` が `Host` と一致する必要あり。クロスサイトは 403。Origin なしの非ブラウザは loopback で許可。
+- `set-mode` / `set-autonomy` / `set-reporting` は存続中のセッションのみ（なければ `unknown-session`）。sessionId は 200 文字上限。
+- エンドポイント：`state`、`set-mode`、`set-autonomy`、`set-reporting`、`settings`、`save-settings`、`diagnostics`、`clear-log`。
+- 匿名ルートはローカル UI 専用で機密データなし。公開 API ではありません。
+
+## 9. クライアント
+
+- `conversation.input.left` に 3 つ登録：`execution-mode`(40)、`execution-autonomy`(41)、`execution-reporting`(42)。
+- 実行/自律はドロップダウン、報告はアイコンボタンで 1 クリック切替。
+- `state` 要求はシーケンス番号付き。最新の応答だけが UI を更新。
+- 設定書き込み失敗時は Host 確認値へ戻し、エラーコードを表示。
+- スタイルは `--dsw-alias-*` / `--dsw-static-*` のみで明暗テーマ対応。
+
+## 10. リソースと永続化
+
+- 状態ファイル：`DSH_HOME/plugin-data/dsh-execution-mode/state.json`、800ms デバウンス + 原子的書き込み。
+- 診断は新しい順、`logSize` で上限。セッション短縮 ID、ツール、証拠、アクティビティ/シーン、判断のみ。
+- 履歴サンプラーはスマートセッションがある間だけ。アンロードでプローブ、サンプラー、許可、リスナーを解放。
+- 定期的な LLM 要求、追加エージェント、メッセージ生成システムはありません。
+
+## 11. テスト
+
+- `node --test --test-force-exit test/`：77 項目（76 成功 + 1 件 semver 範囲チェックをローカルでスキップ）。
+- 40 通り、独立切替、サブエージェント継承、移行、ツールリスク、RPC 境界、3 ボタン UI をカバー。
+- 行動検証：同じ多段タスクで寡黙 1 件、おしゃべり 5 件の進捗メッセージ。詳細は [TEST-REPORT](../TEST-REPORT.md)。
+
+## 12. 既知の制限
+
+- `AbortSignal` を無視するツールは強制終了できません。以降の前面ディスパッチを止め、許可を解放するのみ。
+- 任意のスクリプト/プロセスが直接デスクトップを操作することは完全には制限できません。
+- おしゃべりの「可視メッセージ」は、モデルがツール呼び出しの間にアシスタントメッセージを出すことに依存。プラグインはメッセージを偽装せず、ツールログも隠しません。
+- 既存セッションは古いプロンプト文が残る場合があります。新しいセクションは次の組み立てで適用。

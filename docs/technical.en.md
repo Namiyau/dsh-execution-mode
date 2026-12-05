@@ -1,0 +1,123 @@
+# dsh-execution-mode — Technical Notes
+
+> Version `0.2.5`. This document covers implementation and boundaries; see the [README](../README.en.md) for the user-facing introduction.
+
+## 1. Architecture
+
+An independent DSH bundle with zero runtime dependencies:
+
+```text
+index.js       Host: three prompt sections, gate, guard, leases/mutex, RPC, activity
+client.js      Client: three composer buttons + settings section
+lib/policy.js  Pure policy: modes, prompts, activity, tool risk, scenes
+lib/activity.js PowerShell probe, 10s history window, agent input mask
+lib/store.js   Atomic persistence: settings, per-session three axes, diagnostics
+scripts/activity.ps1  Native Windows activity sampling
+```
+
+The Host imports no `@deepseek-ai/*`, so a locally linked install loads without workspace resolution.
+
+## 2. Three independent axes
+
+| Axis | Session field | Prompt section | order |
+| --- | --- | --- | --- |
+| Execution | `mode` | `dsh-execution-mode` | 2990 |
+| Autonomy | `autonomy` | `dsh-execution-mode-autonomy` | 2991 |
+| Reporting | `reporting` | `dsh-execution-mode-reporting` | 2992 |
+
+- Each section reads only its own axis. Switching one axis never rewrites the other two prompts.
+- `casual` execution and `native` autonomy return an empty section; both reporting modes return a short section (`quiet` by default).
+- So "Casual + Native" means those two axes inject nothing — not that the whole plugin adds no prompt.
+
+## 3. Session state and inheritance
+
+- Session entry: `{ mode, source, autonomy, autonomySource, reporting, reportingSource }`.
+- Sources: `user`, `inherit` (follow parent), `migrate` (older version).
+- Subagents (`header.delegationDepth > 0`) resolve live through the parent chain and ignore their own old override; a fork (depth 0) snapshots the parent and then stays independent.
+- Migrations:
+  - v0.1.2 string sessions → `mode + user`;
+  - v0.1.6 → derive autonomy from the old mode (casual→native, smart/background-first→your-call, foreground→collaborative, force-background→autopilot);
+  - v0.2.0 → add `reporting: quiet` (`migrate`).
+- New installs default to `casual + your-call + quiet`; `settingsVersion` 4.
+
+## 4. modeRevision
+
+- Each session has a revision token; a subagent's token composes its parent chain.
+- A real **execution** switch bumps the revision and invalidates open confirmations, queued operations, temporary foreground permits and allowed-but-not-dispatched calls; in-flight foreground calls get a cooperative `AbortSignal`.
+- **Autonomy / reporting** switches do not bump the revision, revoke permits or cancel tools; they apply at the next prompt assembly.
+- Re-selecting the current mode does not bump; changing the default invalidates only affected sessions.
+
+## 5. Foreground permits, mutex and guard
+
+- Permit kinds: `auto` (Smart) and `explicit` (user-approved).
+- `auto` is revoked at `active/high` activity; `explicit` is not repeatedly revoked while the user stays active.
+- Permits bind to session, task and modeRevision; `turn/end`, `agent/error`, disposal, execution-mode switch and TTL expire them.
+- Cross-session decision mutex + per-session lease + same-session serialization.
+- `ctx.tools.guard` rejects foreground/unknown risk synchronously in force-background; it fails closed on errors.
+- `tools/pre-execute` makes the full decision and asks; `tools/execute` handles cooperative cancellation and stale checks.
+- **Not a sandbox**: only recognizable managed tools and GUI scripts with clear evidence are intercepted.
+
+## 6. Tool risk classification
+
+Classified from real parameters and target semantics, not names alone:
+
+- Copylee: capture/wait background; click/type/key/scroll foreground; `app_type` with UIA element background, `mode:keys`/coordinates foreground.
+- `app_call`: read-only/`--help` background; GUI target foreground; unclear unknown.
+- wincu:
+  - `browserTab` + page coordinates/elements = browser lane, background;
+  - `x/y` without `browserTab` (or `"desktop"`) = real desktop pointer, foreground;
+  - `launch_app` `desktop:"background"` background, `current`/omitted foreground;
+  - `invoke` default `fallbackClick:true` unknown, `false` background;
+  - `set_value` desktop target unknown (focus-and-type fallback), page element background;
+  - `type_text` `background` background, `sendinput` foreground, `auto`/`clipboard` desktop unknown;
+  - `click` `dispatch:'background'` desktop unknown (may retry foreground);
+  - `double_click` with elementId only unknown.
+- Playwright: page operations background; `browser_run_code_unsafe` by headed/launch/focus evidence; unreadable code unknown.
+- Unknown MCP: no desktop params and no browser/page/tab semantics background; desktop params, desktop verbs (window/activate/focus/desktop/mouse/…) or browser/page/tab names unknown; read-only prefixes (list/get/…) stay background.
+- Scripts: `git/npm/node/tsc/python` background; explicit headed/visible GUI foreground; Playwright/Puppeteer headless by default.
+
+## 7. Activity model
+
+- Five levels: `idle / light / active / high / unknown`.
+- Default idle threshold 15s, combined with the input count in the last 10s.
+- One occasional input is `light` and Smart allows the foreground; sustained input is `active`.
+- Scenes need evidence: fullscreen + game process, meeting title, player, etc.; a process name alone is not high distraction.
+- Agent-simulated input is separated with an idle baseline and mask; otherwise handled as `unknown`.
+- While Smart sessions exist, metadata is sampled every 2–2.5s for the first decision's frequency evidence; no screenshots, keys or titles.
+
+## 8. Local RPC
+
+- Route: `/dsh-execution-mode/<endpoint>`, POST + `application/json`.
+- Loopback only (127.0.0.1 / ::1 / ::ffff:127.0.0.1).
+- Browser requests require an `Origin` matching `Host`; cross-site gets 403. Non-browser clients without Origin are allowed on loopback.
+- `set-mode` / `set-autonomy` / `set-reporting` require a live session (`unknown-session` otherwise); sessionId is capped at 200.
+- Endpoints: `state`, `set-mode`, `set-autonomy`, `set-reporting`, `settings`, `save-settings`, `diagnostics`, `clear-log`.
+- Anonymous routing is for the local UI only and carries no secrets; it is not a public API.
+
+## 9. Client
+
+- Three registrations in `conversation.input.left`: `execution-mode` (40), `execution-autonomy` (41), `execution-reporting` (42).
+- Execution/autonomy use a dropdown; reporting is an icon button toggled by one click.
+- `state` requests are sequence-guarded: only the newest response may update the UI.
+- A failed settings write reverts to the Host-confirmed value and shows the error code.
+- Styles use only `--dsw-alias-*` / `--dsw-static-*` theme variables, light/dark safe.
+
+## 10. Resources and persistence
+
+- State file: `DSH_HOME/plugin-data/dsh-execution-mode/state.json`, 800ms debounce + atomic write (tmp + rename).
+- Diagnostics are newest-first and bounded by `logSize`; only session short id, tool, evidence, activity/scene and decision are stored.
+- The history sampler runs only while Smart sessions exist; unload clears the probe, sampler, permits and listeners.
+- No scheduled LLM requests, extra agents or message-generation system.
+
+## 11. Tests
+
+- `node --test --test-force-exit test/`: 77 tests (76 passed + 1 semver range check skipped locally).
+- Covers 40 combinations, independent switching, subagent inheritance, migration, tool risk, RPC boundaries and the three-button UI.
+- Behaviour check: the same multi-step task produced 1 progress message in Quiet and 5 in Talkative; see [TEST-REPORT](../TEST-REPORT.md).
+
+## 12. Known limits
+
+- Tools that ignore `AbortSignal` cannot be force-killed; the plugin stops later foreground dispatch and releases the permit.
+- Arbitrary scripts/processes driving the desktop directly cannot be fully confined.
+- Talkative "visible messages" depend on the model emitting assistant messages between tool calls; the plugin never fakes messages or hides tool logs.
+- Existing sessions may keep old prompt text; new sections apply at the next assembly.

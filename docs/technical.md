@@ -1,0 +1,123 @@
+# dsh-execution-mode 技术说明
+
+> 对应版本 `0.2.5`。本文只讲实现与边界，用户向介绍见 [README](../README.md)。
+
+## 1. 架构总览
+
+插件是独立的 DSH bundle，零运行时依赖：
+
+```text
+index.js        Host：三个 Prompt Section、Gate、Guard、许可/互斥、RPC、活动采样
+client.js       客户端：conversation.input.left 三个按钮 + settings.section 设置页
+lib/policy.js   纯策略：模式、提示词、活动分类、工具风险、场景
+lib/activity.js PowerShell 探针、10 秒历史窗口、Agent 输入掩码
+lib/store.js    设置 / 每会话三轴 / 诊断日志的原子持久化
+scripts/activity.ps1  Windows 原生活动采样
+```
+
+Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
+
+## 2. 三个独立轴
+
+| 轴 | 状态字段 | 提示词 Section | order |
+| --- | --- | --- | --- |
+| 执行方式 | `mode` | `dsh-execution-mode` | 2990 |
+| 自主模式 | `autonomy` | `dsh-execution-mode-autonomy` | 2991 |
+| 汇报模式 | `reporting` | `dsh-execution-mode-reporting` | 2992 |
+
+- 每个 Section 只读取自己轴的会话状态；切换任一轴不会改写另外两个 Prompt。
+- 执行方式为 `casual` 时返回空串；自主模式为 `native` 时返回空串；汇报模式两种都会返回一段简短约束（默认 `quiet`）。
+- 因此“随意 + 原生”只保证这两个轴不注入，不是整个插件完全无提示词。
+
+## 3. 会话状态与继承
+
+- 会话条目：`{ mode, source, autonomy, autonomySource, reporting, reportingSource }`。
+- `source` / `autonomySource` / `reportingSource`：`user`（用户显式）、`inherit`（跟随父会话）、`migrate`（旧版本迁移）。
+- 子 Agent（`header.delegationDepth > 0`）沿父链实时解析，忽略自身旧覆盖；Fork（depth 0）在创建时快照父状态，之后独立。
+- 旧配置迁移：
+  - v0.1.2 字符串会话 → `mode + user`；
+  - v0.1.6 → 按执行模式推导自主模式（casual→native、smart/background-first→your-call、foreground→collaborative、force-background→autopilot）；
+  - v0.2.0 → 补 `reporting: quiet`（`migrate`）。
+- 新安装默认：`casual + your-call + quiet`；`settingsVersion` 4。
+
+## 4. modeRevision
+
+- 每个会话有一个 revision 令牌；子 Agent 的令牌组合父链版本。
+- 有效的**执行方式**切换会 `bumpRevision` 并作废：打开的前台确认、排队操作、临时前台许可、已放行未派发的调用；在途前台调用收到协作式 `AbortSignal`。
+- **自主模式 / 汇报模式**切换不递增 revision、不撤销许可、不取消工具；只在下一次提示词组装生效。
+- 重新选择当前模式不递增 revision；修改默认模式只作废实际受影响的会话。
+
+## 5. 前台许可、互斥与 Guard
+
+- 许可类型：`auto`（智能模式自动）与 `explicit`（用户明确允许）。
+- `auto` 在活动达到 `active/high` 时撤销；`explicit` 不因用户仍活跃而反复撤销。
+- 许可绑定会话、任务与 modeRevision；`turn/end`、`agent/error`、会话销毁、执行方式切换、TTL 到期都会失效。
+- 跨会话决策互斥 + 会话级租约 + 同会话并发串行；另一个会话占用前台时拒绝并提示稍后重试。
+- `ctx.tools.guard` 在强制后台模式下同步拒绝前台/未知风险，异常时 fail closed。
+- `ctx.on('tools/pre-execute')` 做完整决策与确认；`tools/execute` 负责协作式取消与 stale 检查。
+- **不是系统沙箱**：只对可识别的受管工具与有明显证据的 GUI 脚本生效。
+
+## 6. 工具风险分类
+
+按真实参数与目标语义分类，不只看名字：
+
+- Copylee：截图/等待后台；点击/键入/按键/滚轮前台；`app_type` 带 UIA 元素后台，`mode:keys`/坐标前台。
+- `app_call`：只读/`--help` 后台；GUI 目标前台；无法判断未知。
+- wincu：
+  - `browserTab` + 页面坐标/页面元素 = 浏览器通道后台；
+  - 无 `browserTab`（或 `"desktop"`）的 `x/y` = 真实桌面指针前台；
+  - `launch_app` `desktop:"background"` 后台，`current`/省略前台；
+  - `invoke` 默认 `fallbackClick:true` 未知，`false` 后台；
+  - `set_value` 桌面目标未知（可能 focus-and-type），页面元素后台；
+  - `type_text` `background` 后台、`sendinput` 前台、`auto`/`clipboard` 桌面未知；
+  - `click` `dispatch:'background'` 桌面未知（可能重试前台）；
+  - `double_click` 仅 elementId 未知。
+- Playwright：页面操作后台；`browser_run_code_unsafe` 按 headed/launch/focus 判断；不可读代码未知。
+- 未知 MCP：无桌面参数且无 browser/page/tab 语义后台；带桌面参数、桌面动词（window/activate/focus/desktop/mouse/…）或 browser/page/tab 名字未知；只读前缀（list/get/…）仍后台。
+- 脚本：`git/npm/node/tsc/python` 后台；显式 headed/可见 GUI 前台；Playwright/Puppeteer 无标志默认 headless。
+
+## 7. 活动模型
+
+- 五级：`idle / light / active / high / unknown`。
+- 默认空闲阈值 15 秒；同时看最近 10 秒输入次数。
+- 偶尔一次输入为 `light`，智能模式直接允许前台；持续输入为 `active`。
+- 场景需要佐证：全屏 + 游戏进程、会议标题、播放器等；进程名单独不判高干扰。
+- Agent 自己的模拟输入通过空闲基线与掩码区分；不支持时按 `unknown` 保守处理。
+- Smart 会话存在时，以 2–2.5 秒间隔采样窗口元数据，给首次决策提供频率证据；不截屏、不读键、不记录标题。
+
+## 8. 本地 RPC
+
+- 路由：`/dsh-execution-mode/<endpoint>`，POST + `application/json`。
+- 只接受 loopback（127.0.0.1 / ::1 / ::ffff:127.0.0.1）。
+- 浏览器请求要求 `Origin` 与 `Host` 同源；跨站 403。无 Origin 的非浏览器客户端在 loopback 上允许。
+- `set-mode` / `set-autonomy` / `set-reporting` 只接受仍然存活的会话（不存在 → `unknown-session`），sessionId 长度上限 200。
+- 端点：`state`、`set-mode`、`set-autonomy`、`set-reporting`、`settings`、`save-settings`、`diagnostics`、`clear-log`。
+- 匿名路由只用于本地 UI，不携带敏感数据；不是公网 API。
+
+## 9. 客户端
+
+- 三个独立注册项：`conversation.input.left` 的 `execution-mode`(40)、`execution-autonomy`(41)、`execution-reporting`(42)。
+- 执行/自主有下拉菜单；汇报是图标按钮，单击切换。
+- `state` 请求带序号，只有最新响应可以写入 UI，避免旧响应覆盖新状态。
+- 设置写入失败会回退到 Host 确认值，并显示错误码。
+- 样式只用 `--dsw-alias-*` / `--dsw-static-*` 主题变量，适配明暗主题。
+
+## 10. 资源与持久化
+
+- 状态文件：`DSH_HOME/plugin-data/dsh-execution-mode/state.json`，防抖 800ms + 原子写（tmp+rename）。
+- 诊断日志新到旧、上限由 `logSize` 控制；只记录会话短 ID、工具、证据、活动/场景、决策。
+- 定时器只在存在 Smart 会话时运行历史采样；卸载时清理探针、采样器、许可与监听。
+- 未增加定时 LLM 请求、额外 Agent 或消息生成系统。
+
+## 11. 测试
+
+- `node --test --test-force-exit test/`：77 项（76 通过 + 1 项 semver 范围检查在本机跳过）。
+- 覆盖 40 种组合、三轴独立切换、子 Agent 继承、旧配置迁移、工具风险、RPC 边界、双按钮/三按钮 UI。
+- 行为验证：同一多步任务下寡言 1 条过程消息、话痨 5 条；详细结果见 [TEST-REPORT](../TEST-REPORT.md)。
+
+## 12. 已知限制
+
+- 不响应 `AbortSignal` 的工具无法被强制终止；插件只停止后续前台派发并释放许可。
+- 任意系统脚本/进程直接操作桌面无法被完全约束。
+- 话痨模式的“用户可见消息”依赖模型在工具调用之间输出助手消息；插件不伪造消息、不拦截工具日志。
+- 历史会话可能保留旧提示词；新段落在下一次组装生效。
