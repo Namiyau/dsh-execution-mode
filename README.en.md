@@ -131,6 +131,7 @@ No DSH restart: toggle the plugin row off and on; refresh the page if the client
 - **Autonomy** (including Autopilot) never bypasses safety approvals or fakes your consent.
 - No screenshots, keystrokes or window titles; diagnostics are metadata only.
 - User confirmation needs DSH's question UI; without it the plugin fails closed.
+- Smart scene detection uses the foreground window, media sessions and camera/microphone use; it cannot recognise every game or sharing method and falls back to unknown/conservative handling.
 - Supports DSH `0.2.2-rc.5` through `0.2.3`; `0.3` is untested.
 
 ## More
