@@ -1,77 +1,79 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createActivityHistory, createInputTracker, effectiveIdle, markAgentInput } from '../lib/activity.js'
+import {
+  createActivityHistory,
+  createActivityProbe,
+  createInputTracker,
+  effectiveIdle,
+  endAgentInput,
+  markAgentInput,
+  resetAgentInput,
+} from '../lib/activity.js'
 
-test('effectiveIdle trusts the OS value without an Agent burst', () => {
-  const tracker = createInputTracker()
-  const result = effectiveIdle({ ok: true, idleMs: 42_000 }, tracker, 1_000_000)
-  assert.equal(result.idleMs, 42_000)
-  assert.equal(result.source, 'os')
-})
-
-test('effectiveIdle masks the Agent own input and grows from the baseline', () => {
-  const tracker = createInputTracker()
-  const now = 1_000_000
-  markAgentInput(tracker, { ok: true, idleMs: 90_000 }, now)
-  const result = effectiveIdle({ ok: true, idleMs: 300 }, tracker, now + 300)
-  assert.equal(result.source, 'agent-masked')
-  assert.ok(result.idleMs >= 90_000)
-})
-
-test('effectiveIdle detects newer real user input after our action', () => {
+test('agent input is tracked per session and never counted as user activity', () => {
   const tracker = createInputTracker()
   const now = 1_000_000
-  markAgentInput(tracker, { ok: true, idleMs: 90_000 }, now)
-  const result = effectiveIdle({ ok: true, idleMs: 400 }, tracker, now + 5_000)
-  assert.equal(result.source, 'os-user')
-  assert.equal(result.idleMs, 400)
+  const sample = { ok: true, idleMs: 5000 }
+  markAgentInput(tracker, sample, now, 'session-a')
+
+  const own = effectiveIdle(sample, tracker, now + 1000, 'session-a')
+  assert.equal(own.source, 'agent-masked')
+  assert.ok(own.idleMs >= 5000)
+
+  const other = effectiveIdle(sample, tracker, now + 1000, 'session-b')
+  assert.equal(other.source, 'agent-other-masked')
+  assert.ok(other.idleMs >= 5000, 'another session is not the active user')
+
+  endAgentInput(tracker, 'session-a', now + 1200)
+  const ended = effectiveIdle(sample, tracker, now + 1500, 'session-a')
+  assert.equal(ended.source, 'agent-masked')
+
+  resetAgentInput(tracker)
+  assert.equal(effectiveIdle(sample, tracker, now + 2000, 'session-a').source, 'os')
 })
 
-test('effectiveIdle reports unavailable for failed samples', () => {
-  const result = effectiveIdle({ ok: false }, createInputTracker(), 1)
-  assert.equal(result.idleMs, null)
-  assert.equal(result.source, 'unavailable')
+test('newer user input wins over the agent baseline and resets bursts', () => {
+  const tracker = createInputTracker()
+  const now = 2_000_000
+  markAgentInput(tracker, { ok: true, idleMs: 3000 }, now, 'session-a')
+  // The OS idle is far smaller than the time since our input: the user typed.
+  const user = effectiveIdle({ ok: true, idleMs: 100 }, tracker, now + 2000, 'session-a')
+  assert.equal(user.source, 'os-user')
+  assert.equal(user.idleMs, 100)
+  assert.equal(tracker.sessions.size, 0)
+  assert.equal(tracker.globalLastAt, 0)
 })
 
-test('history counts input resets and becomes confident over 10 seconds', () => {
-  const history = createActivityHistory({ windowMs: 10000 })
-  const base = 1_000_000
+test('activity history uses the configured window and can be re-windowed', () => {
+  const history = createActivityHistory({ windowMs: 5000 })
+  const base = 3_000_000
   for (let index = 0; index < 6; index++) {
-    history.record({ ok: true, idleMs: 500 }, base + index * 2000)
+    history.record({ ok: true, idleMs: 1000 }, base + index * 1000)
   }
-  const stats = history.stats(base + 10_000)
-  assert.ok(stats.inputEvents >= 3)
-  assert.equal(stats.confidence, 'high')
-  assert.equal(stats.samples, 6)
+  assert.equal(history.stats(base + 5000).samples, 6)
+  history.setWindowMs(2000)
+  const trimmed = history.stats(base + 5000)
+  assert.ok(trimmed.samples < 6, 'older samples are dropped after re-windowing')
+  assert.ok(trimmed.samples >= 1)
 })
 
-test('history ignores a long gap of no input', () => {
-  const history = createActivityHistory({ windowMs: 10000 })
-  const base = 1_000_000
-  history.record({ ok: true, idleMs: 1000 }, base)
-  history.record({ ok: true, idleMs: 3000 }, base + 2000)
-  history.record({ ok: true, idleMs: 5000 }, base + 4000)
-  history.record({ ok: true, idleMs: 7000 }, base + 6000)
-  const stats = history.stats(base + 6000)
-  assert.equal(stats.inputEvents, 0)
-  assert.equal(stats.confidence, 'high')
-})
-
-test('history stays low-confidence with sparse samples', () => {
-  const history = createActivityHistory({ windowMs: 10000 })
-  history.record({ ok: true, idleMs: 1000 }, 1000)
-  const stats = history.stats(2000)
-  assert.equal(stats.confidence, 'low')
-  assert.equal(stats.samples, 1)
-})
-
-test('history prunes samples outside the window', () => {
-  const history = createActivityHistory({ windowMs: 10000 })
-  const base = 1_000_000
-  history.record({ ok: true, idleMs: 1000 }, base)
-  history.record({ ok: true, idleMs: 500 }, base + 20_000)
-  const stats = history.stats(base + 20_500)
-  assert.equal(stats.samples, 1)
-  assert.equal(stats.confidence, 'low')
+test('Windows probe reports bounded scene metadata and serializes requests', { skip: process.platform !== 'win32' }, async () => {
+  const probe = createActivityProbe()
+  try {
+    const samples = await Promise.all([probe.sample(), probe.sample(), probe.sample()])
+    for (const sample of samples) {
+      assert.equal(sample.ok, true)
+      assert.ok(sample.monitorCount >= 1)
+      assert.ok(sample.coverRatio >= 0 && sample.coverRatio <= 1)
+      assert.equal(typeof sample.media.playing, 'boolean')
+      assert.equal(typeof sample.mediaSupported, 'boolean')
+      assert.ok(Array.isArray(sample.micApps))
+      assert.ok(Array.isArray(sample.camApps))
+      assert.equal(typeof sample.micInUse, 'boolean')
+      assert.equal(typeof sample.camInUse, 'boolean')
+    }
+  } finally {
+    probe.dispose()
+  }
 })

@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.5-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.6-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-76%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-80%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.5">下载</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6">下载</a> ·
   <a href="docs/technical.md">技术文档</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="TEST-REPORT.md">测试报告</a> ·
@@ -51,12 +51,27 @@
 | 模式 | 人话 |
 | --- | --- |
 | 随意 | 不管，DSH 原来怎样就怎样 |
-| 智能 | 能后台就后台；你闲着的时候可以前台 |
+| 智能 | 场景优先：普通办公允许必要前台；游戏/影音/会议/演示/共享静默转后台 |
 | 前台 | 需要看屏幕就直接干，不额外问 |
 | 后台优先 | 尽量后台；真要前台，先问你 |
 | 强制后台 | 不许抢前台；干不了的部分跳过并说明 |
 
 适合：打游戏时让它下资料、开会时让它整理文件、晚上挂机跑测试。它不会突然把你的窗口顶掉。
+
+### 智能模式怎么判断
+
+它先看“现在适不适合打扰你”，而不是你多久没动鼠标：
+
+| 当前情况 | 行为 |
+| --- | --- |
+| 系统空闲 / 无人值守 | 需要前台就直接做 |
+| 普通办公、编程、浏览、聊天 | 允许必要前台，不弹窗 |
+| 游戏（含窗口化）、影音、会议、演示、屏幕共享、自定义应用 | 默认静默转后台，不打扰 |
+| 另一个受管会话占着前台 | 有限等待，然后后台或稍后重试 |
+| 检测失败 / 风险未知 | 先核实通道、找后台替代；不反复弹窗 |
+
+- 拒绝过一次“继续后台”或“跳过”后，本任务内不会再问；换工具、换参数、子 Agent 都不能绕过。任务结束或切换执行方式后重置。
+- 设置里可以改：普通软件活跃时是否保护、受保护场景静默还是询问、游戏/影音/会议/演示/共享开关、自定义保护进程、输入频率窗口。
 
 ### 🧠 自主模式——我不懂，你看着弄
 
@@ -103,7 +118,7 @@
 
 要求：**DeepSeek Harness Desktop 0.2.2-rc.5 或更新**（0.2.3 开发版也可）、**Windows 10/11**。
 
-1. 从 [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.5) 下载 `dsh-execution-mode-0.2.5.tgz`，解压到任意目录。
+1. 从 [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6) 下载 `dsh-execution-mode-0.2.6.tgz`，解压到任意目录。
 2. 设置 → 插件 → 添加插件，选择解压后的目录。
 3. 新建会话，输入框左侧会出现三个按钮。
 

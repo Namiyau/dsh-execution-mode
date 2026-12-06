@@ -28,6 +28,7 @@ import {
   classifyToolCall,
   decideForeground,
   describeToolCall,
+  isProtectedScene,
   normalizeAutonomy,
   reportingSummary,
   samplesActivity,
@@ -38,6 +39,7 @@ import {
   createActivityProbe,
   createInputTracker,
   effectiveIdle,
+  endAgentInput,
   markAgentInput,
 } from './lib/activity.js'
 
@@ -58,7 +60,10 @@ export function apply(ctx, config = {}) {
   const store = createStore(config)
   const probe = createActivityProbe()
   const tracker = createInputTracker()
-  const history = createActivityHistory({ windowMs: 10000, maxSamples: 24 })
+  const history = createActivityHistory({
+    windowMs: (store.settings.activityWindowSec ?? 10) * 1000,
+    maxSamples: 24,
+  })
 
   /** sessionId -> { expiresAt, mode, kind, reason, monitor, expiry } */
   const leases = new Map()
@@ -68,6 +73,14 @@ export function apply(ctx, config = {}) {
   const busySessions = new Set()
   /** callId -> { sessionId, mode, kind, abortable, risk, evidence } */
   const pendingCalls = new Map()
+  /** rootSessionId -> { decision:'background'|'skip', reason, at } for the current task. */
+  const taskDenials = new Map()
+  /** callId -> { sessionId, rootId, tool, at, timer } — permission about to dispatch. */
+  const foregroundReservations = new Map()
+  /** sessionId -> { callId, since } — real foreground resource in use right now. */
+  const foregroundOccupancy = new Map()
+  /** How long a granted call may wait before dispatch; an unused grant is explained, not leaked. */
+  const RESERVATION_TTL_MS = 15000
   /** sessionId -> Set<AbortController> for abortable in-flight foreground calls. */
   const foregroundControllers = new Map()
   /** sessionId -> serialized confirmation queue. */
@@ -98,6 +111,101 @@ export function apply(ctx, config = {}) {
     if (context.agent?.session) return context.agent.session
     if (context.scope?.session) return context.scope.session
     return undefined
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Task denial, foreground reservation and occupancy                  */
+  /* ---------------------------------------------------------------- */
+
+  /** Follow delegation parents so a subagent shares the root task's denial. */
+  function rootSessionId(sessionId, depth = 0) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0 || depth > 8) return sessionId
+    const session = sessionsService()?.get(sessionId)
+    if (!session || !isSubagentSession(session)) return sessionId
+    const parentId = session?.header?.parentSession
+    if (typeof parentId !== 'string' || parentId.length === 0) return sessionId
+    return rootSessionId(parentId, depth + 1)
+  }
+
+  function taskDenialFor(sessionId) {
+    return taskDenials.get(rootSessionId(sessionId)) ?? null
+  }
+
+  function setTaskDenial(sessionId, decision, reason) {
+    const rootId = rootSessionId(sessionId)
+    if (typeof rootId !== 'string' || rootId.length === 0) return
+    taskDenials.set(rootId, { decision, reason, at: Date.now() })
+    store.log({ decision: `task-denial:${decision}`, session: shortId(sessionId), reason })
+  }
+
+  function clearTaskDenial(sessionId) {
+    const rootId = rootSessionId(sessionId)
+    if (taskDenials.delete(rootId)) {
+      store.log({ decision: 'task-denial-cleared', session: shortId(sessionId), reason: 'new-task-or-mode-switch' })
+    }
+  }
+
+  function releaseReservation(callId, reason) {
+    const reservation = foregroundReservations.get(callId)
+    if (!reservation) return
+    foregroundReservations.delete(callId)
+    if (reservation.timer !== null) clearTimeout(reservation.timer)
+    if (reason === 'not-dispatched') {
+      store.log({
+        decision: 'allowed-not-dispatched', session: shortId(reservation.sessionId),
+        tool: reservation.tool, reason: 'reservation-expired',
+      })
+    }
+  }
+
+  function releaseReservationsForSession(sessionId, reason) {
+    for (const [callId, reservation] of [...foregroundReservations]) {
+      if (reservation.sessionId === sessionId) releaseReservation(callId, reason)
+    }
+  }
+
+  /** A reservation or an actual dispatch from another session blocks the foreground. */
+  function occupiedByOther(sessionId) {
+    for (const [id, occupancy] of foregroundOccupancy) {
+      if (id !== sessionId) return occupancy
+    }
+    for (const [, reservation] of foregroundReservations) {
+      if (reservation.sessionId !== sessionId) return reservation
+    }
+    return null
+  }
+
+  async function waitForForegroundFree(sessionId, timeoutMs) {
+    const deadline = Date.now() + Math.max(0, timeoutMs)
+    while (occupiedByOther(sessionId)) {
+      if (Date.now() > deadline) return false
+      await sleep(80)
+    }
+    return true
+  }
+
+  function reserveForeground(exec, sessionId, rootId, cls, mode) {
+    releaseReservation(exec.callId, 'replace')
+    const timer = setTimeout(() => releaseReservation(exec.callId, 'not-dispatched'), RESERVATION_TTL_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    foregroundReservations.set(exec.callId, {
+      sessionId, rootId, tool: exec.name, mode, risk: cls?.risk ?? 'foreground',
+      at: Date.now(), timer,
+    })
+  }
+
+  function beginOccupancy(exec, pending) {
+    foregroundReservations.delete(exec.callId)
+    foregroundOccupancy.set(pending.sessionId, { callId: exec.callId, since: Date.now() })
+  }
+
+  function endOccupancy(sessionId, callId) {
+    const current = foregroundOccupancy.get(sessionId)
+    if (current && current.callId === callId) foregroundOccupancy.delete(sessionId)
+  }
+
+  function clearOccupancy(sessionId) {
+    foregroundOccupancy.delete(sessionId)
   }
 
   /* ---------------------------------------------------------------- */
@@ -273,12 +381,18 @@ export function apply(ctx, config = {}) {
     abortForeground(sessionId, reason)
     revokeLease(sessionId, reason)
     abortPendingAsks(sessionId)
+    clearTaskDenial(sessionId)
+    releaseReservationsForSession(sessionId, reason)
+    clearOccupancy(sessionId)
     forEachLiveSession((session) => {
       if (session.id === sessionId) return
       if (!isDescendantOf(session, sessionId)) return
       abortForeground(session.id, reason)
       revokeLease(session.id, reason)
       abortPendingAsks(session.id)
+      clearTaskDenial(session.id)
+      releaseReservationsForSession(session.id, reason)
+      clearOccupancy(session.id)
       noteSmartSession(session.id, modeOfSession(session))
     })
   }
@@ -287,7 +401,7 @@ export function apply(ctx, config = {}) {
   /* Activity                                                          */
   /* ---------------------------------------------------------------- */
 
-  async function activityNow({ fresh = false } = {}) {
+  async function activityNow({ fresh = false, sessionId = null } = {}) {
     const now = Date.now()
     if (!fresh && cachedActivity && now - cachedActivity.at < settings().sampleCacheMs) return cachedActivity
     let sample
@@ -302,7 +416,7 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       sample = { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
-    const idle = effectiveIdle(sample, tracker)
+    const idle = effectiveIdle(sample, tracker, Date.now(), sessionId ?? 'global')
     const normalized = { ...sample, idleMs: idle.idleMs }
     history.record(normalized, now)
     const activity = classifyActivity(normalized, settings(), history.stats(Date.now()))
@@ -325,6 +439,8 @@ export function apply(ctx, config = {}) {
     if (activity.idleMs !== null) value.idleSeconds = Math.round(activity.idleMs / 1000)
     if (activity.scene !== null && activity.scene !== undefined) value.scene = activity.scene
     if (activity.evidence) value.evidence = activity.evidence
+    if (activity.protected === true) value.protected = true
+    if (activity.sceneConfidence) value.sceneConfidence = activity.sceneConfidence
     return value
   }
 
@@ -368,28 +484,6 @@ export function apply(ctx, config = {}) {
   /* Foreground lease, mutex, abort                                    */
   /* ---------------------------------------------------------------- */
 
-  function activeLease(sessionId) {
-    const lease = leases.get(sessionId)
-    if (!lease) return null
-    if (lease.expiresAt <= Date.now()) {
-      revokeLease(sessionId, 'expired')
-      return null
-    }
-    if (lease.revision !== revisionForSessionId(sessionId)) {
-      revokeLease(sessionId, 'mode-changed')
-      return null
-    }
-    return lease
-  }
-
-  function leaseHeldByOther(sessionId) {
-    if (!settings().singleForegroundLease) return false
-    for (const [id] of leases) {
-      if (id !== sessionId && activeLease(id) !== null) return true
-    }
-    return false
-  }
-
   function abortForeground(sessionId, reason) {
     const controllers = foregroundControllers.get(sessionId)
     if (!controllers) return
@@ -403,6 +497,56 @@ export function apply(ctx, config = {}) {
     foregroundControllers.delete(sessionId)
   }
 
+  function hasReservation(sessionId) {
+    for (const [, reservation] of foregroundReservations) {
+      if (reservation.sessionId === sessionId) return true
+    }
+    return false
+  }
+
+  function activeLease(sessionId) {
+    const lease = leases.get(sessionId)
+    if (!lease) return null
+    if (lease.expiresAt <= Date.now()) {
+      // Never cancel a foreground action that is already executing because its
+      // authorization window elapsed; extend it until the action completes.
+      if (foregroundOccupancy.has(sessionId) || hasReservation(sessionId)) {
+        lease.expiresAt = Date.now() + settings().leaseMs
+        scheduleLeaseExpiry(sessionId, lease)
+        store.log({ decision: 'lease-extended-running', session: shortId(sessionId), reason: 'occupied' })
+      } else {
+        revokeLease(sessionId, 'expired')
+        return null
+      }
+    }
+    if (lease.revision !== revisionForSessionId(sessionId)) {
+      revokeLease(sessionId, 'mode-changed')
+      return null
+    }
+    return lease
+  }
+
+  /** True only while another session actually holds the foreground resource. */
+  function leaseHeldByOther(sessionId) {
+    return occupiedByOther(sessionId) !== null
+  }
+
+  function scheduleLeaseExpiry(sessionId, lease) {
+    if (lease.expiry !== null) clearTimeout(lease.expiry)
+    const delay = Math.max(0, lease.expiresAt - Date.now())
+    lease.expiry = setTimeout(() => {
+      if (leases.get(sessionId) === lease) activeLease(sessionId)
+    }, delay)
+    if (typeof lease.expiry.unref === 'function') lease.expiry.unref()
+  }
+
+  function touchLease(sessionId) {
+    const lease = leases.get(sessionId)
+    if (!lease) return
+    lease.expiresAt = Date.now() + settings().leaseMs
+    scheduleLeaseExpiry(sessionId, lease)
+  }
+
   function grantLease(sessionId, mode, kind, reason) {
     if (typeof sessionId !== 'string' || sessionId.length === 0) return
     revokeLease(sessionId, 'regrant')
@@ -413,18 +557,23 @@ export function apply(ctx, config = {}) {
       kind,
       reason,
       revision: revisionForSessionId(sessionId),
+      rootId: rootSessionId(sessionId),
       monitor: null,
       expiry: null,
     }
     leases.set(sessionId, lease)
-    lease.expiry = setTimeout(() => revokeLease(sessionId, 'expired'), leaseMs)
-    if (typeof lease.expiry.unref === 'function') lease.expiry.unref()
+    scheduleLeaseExpiry(sessionId, lease)
     if (kind === 'auto' && mode === 'smart') startActivityMonitor(sessionId)
   }
 
   function revokeLease(sessionId, reason) {
     const lease = leases.get(sessionId)
     if (!lease) return
+    if (reason === 'expired' && (foregroundOccupancy.has(sessionId) || hasReservation(sessionId))) {
+      lease.expiresAt = Date.now() + settings().leaseMs
+      scheduleLeaseExpiry(sessionId, lease)
+      return
+    }
     leases.delete(sessionId)
     if (lease.monitor !== null) clearInterval(lease.monitor)
     if (lease.expiry !== null) clearTimeout(lease.expiry)
@@ -435,7 +584,7 @@ export function apply(ctx, config = {}) {
   }
 
   function startActivityMonitor(sessionId) {
-    const interval = settings().monitorIntervalMs
+    const interval = Math.max(500, settings().monitorIntervalMs)
     const lease = leases.get(sessionId)
     if (!lease) return
     const timer = setInterval(async () => {
@@ -443,19 +592,32 @@ export function apply(ctx, config = {}) {
       if (!current || current.kind !== 'auto') return
       let activity
       try {
-        activity = (await activityNow({ fresh: true })).activity
+        activity = (await activityNow({ fresh: true, sessionId })).activity
       } catch {
         return
       }
-      // Only sustained/high activity revokes an automatic Smart grant; unknown
-      // and light activity must not interrupt a foreground action.
-      if (activity.level !== 'active' && activity.level !== 'high') return
-      store.log({
-        decision: 'auto-lease-revoked', session: shortId(sessionId),
-        activity: activity.level, scene: activity.scene ?? '', reason: 'user-active',
-      })
-      abortForeground(sessionId, 'user-active')
-      revokeLease(sessionId, 'user-active')
+      if (activity.level === 'unknown') {
+        store.log({ decision: 'activity-unknown', session: shortId(sessionId), reason: 'monitor' })
+        return
+      }
+      if (activity.protected) {
+        store.log({
+          decision: 'auto-lease-revoked', session: shortId(sessionId),
+          activity: activity.level, scene: activity.scene ?? '', reason: 'protected-scene',
+        })
+        abortForeground(sessionId, `protected-scene:${activity.scene}`)
+        revokeLease(sessionId, 'protected-scene')
+        return
+      }
+      if (settings().smartNormalPolicy === 'protect' && (activity.level === 'active' || activity.level === 'high')) {
+        store.log({
+          decision: 'auto-lease-revoked', session: shortId(sessionId),
+          activity: activity.level, reason: 'normal-activity-protect',
+        })
+        abortForeground(sessionId, 'normal-activity-protect')
+        revokeLease(sessionId, 'normal-activity-protect')
+      }
+      // Normal light/active input no longer revokes: the scene decides.
     }, interval)
     if (typeof timer.unref === 'function') timer.unref()
     lease.monitor = timer
@@ -463,7 +625,7 @@ export function apply(ctx, config = {}) {
 
   async function ensureNotBusy(sessionId, timeoutMs) {
     const deadline = Date.now() + timeoutMs
-    while (busySessions.has(sessionId)) {
+    while (foregroundOccupancy.has(sessionId) || hasReservation(sessionId) || busySessions.has(sessionId)) {
       if (Date.now() > deadline) return false
       await sleep(80)
     }
@@ -497,7 +659,24 @@ export function apply(ctx, config = {}) {
     return next
   }
 
-  function askForeground(exec, { mode, activity, risk, expectedRevision }) {
+  const SCENE_LABELS = { game: '游戏', video: '视频', meeting: '会议/通话', presentation: '演示', share: '屏幕共享', custom: '自定义保护应用', fullscreen: '全屏应用' }
+
+  function sceneLabelOf(activity) {
+    if (!activity || !activity.scene) return '无'
+    return SCENE_LABELS[activity.scene] ?? activity.scene
+  }
+
+  function askForeground(exec, options) {
+    const { mode, activity, risk, expectedRevision, backgroundAlternative, backgroundBlockedReason, requireReason = false } = options
+    const reasonText = typeof options.reason === 'string' ? options.reason.trim() : ''
+    const sessionId = exec.agent?.session?.id
+    if (requireReason && reasonText.length < 8) {
+      return Promise.resolve({
+        allowed: false,
+        missingReason: true,
+        message: '缺少具体的申请原因。请先评估后台替代方案，确认确实需要前台后，带上具体操作、原因和已尝试的后台方案再申请；不要直接让用户做选择。',
+      })
+    }
     const questions = ctx.get('userQuestions')
     if (typeof questions?.ask !== 'function') {
       return Promise.resolve({
@@ -506,10 +685,7 @@ export function apply(ctx, config = {}) {
         message: '当前没有可用的用户问答界面，按保守策略拒绝前台操作。',
       })
     }
-    const sessionId = exec.agent?.session?.id
     return serializeAsk(sessionId, async () => {
-      // The token is captured when the operation enters the queue, so a mode
-      // switch invalidates a queued confirmation too, not only the open dialog.
       const token = typeof expectedRevision === 'string' ? expectedRevision : revisionForSessionId(sessionId)
       const staleAnswer = () => ({
         allowed: false,
@@ -530,20 +706,28 @@ export function apply(ctx, config = {}) {
       }
       const stale = () => revisionForSessionId(sessionId) !== token || controller.signal.aborted
       try {
-        let answer
-        // A queued confirmation that became stale before reaching the UI must
-        // not open an old dialog at all.
         if (stale()) return staleAnswer()
+        const lines = [
+          '任务：当前会话 ' + shortId(sessionId) + '（本任务内有效）',
+          '原因：' + (reasonText.length > 0 ? reasonText : '工具需要真实前台输入；未提供更具体的原因。'),
+          '工具：' + describeToolCall(exec.name, exec.arguments),
+          '判断：' + (risk === 'foreground' ? '已确认需要真实前台输入' : '无法确认是否占用前台'),
+          '后台替代：' + (backgroundAlternative || '未提供；请先评估后台方案。'),
+        ]
+        if (backgroundBlockedReason) lines.push('无法后台的原因：' + backgroundBlockedReason)
+        lines.push('当前前台：' + (activity?.process || '未知') + '；场景：' + sceneLabelOf(activity) + '；依据：' + (activity?.evidence || '无'))
+        lines.push('许可范围：当前任务内有效；任务结束或切换执行方式后失效。')
+        let answer
         try {
           answer = await questions.ask({
             questions: [{
               id: 'execution-mode-foreground',
               header: '前台操作确认',
-              question: `执行模式「${MODES[mode].zh}」需要执行可能占用前台的操作：${describeToolCall(exec.name, exec.arguments)}。${activityText(activity)}。是否允许本次前台操作？`,
+              question: '执行模式「' + MODES[mode].zh + '」需要执行可能占用前台的操作。\n' + lines.join('\n') + '\n是否允许本次前台操作？',
               options: [
-                { label: '允许本次前台操作', description: '仅当前会话与当前任务内有效；任务结束、取消或切换模式后失效。' },
-                { label: '继续后台尝试', description: '拒绝这次前台动作，让 Agent 改用后台方案。' },
-                { label: '跳过该部分操作', description: '跳过这部分，并在最终交付时说明。' },
+                { label: '允许本次前台操作', description: '当前任务内有效；任务结束、取消或切换模式后失效。' },
+                { label: '继续后台尝试', description: '记录本任务的拒绝；后续前台申请不再弹窗，改用后台方案。' },
+                { label: '跳过该部分操作', description: '记录跳过决定；不重复尝试相同操作，并在最终交付时说明。' },
               ],
               multiSelect: false,
             }],
@@ -555,16 +739,16 @@ export function apply(ctx, config = {}) {
           return {
             allowed: false,
             reason: 'error',
-            message: `前台确认失败：${error instanceof Error ? error.message : String(error)}；按保守策略拒绝。`,
+            message: '前台确认失败：' + (error instanceof Error ? error.message : String(error)) + '；按保守策略拒绝。',
           }
         }
         if (stale()) return staleAnswer()
         const selected = answer?.answers?.[0]?.selected ?? []
         const choice = typeof selected[0] === 'string' ? selected[0] : ''
         if (choice.startsWith('允许')) return { allowed: true, choice }
-        if (choice.startsWith('继续')) return { allowed: false, choice, message: '用户要求继续后台尝试。' }
-        if (choice.startsWith('跳过')) return { allowed: false, choice, message: '用户要求跳过该部分操作。' }
-        return { allowed: false, choice, message: '用户未选择允许；按保守策略拒绝前台操作。' }
+        if (choice.startsWith('继续')) return { allowed: false, choice, decision: 'background', message: '用户要求继续后台尝试；本任务内不再申请前台。' }
+        if (choice.startsWith('跳过')) return { allowed: false, choice, decision: 'skip', message: '用户要求跳过该部分操作；本任务内不再尝试相同操作。' }
+        return { allowed: false, choice, decision: 'background', message: '用户未选择允许；按保守策略拒绝前台操作。' }
       } finally {
         if (typeof sessionId === 'string') {
           const set = pendingAsks.get(sessionId)
@@ -582,107 +766,174 @@ export function apply(ctx, config = {}) {
   /* Gate                                                              */
   /* ---------------------------------------------------------------- */
 
-  async function evaluateForeground(exec, mode, cls, purpose) {
+  function taskDenialMessage(denial) {
+    if (denial?.decision === 'skip') {
+      return '用户已要求本任务跳过该部分操作；不要重复尝试相同操作，也不要换工具、参数或子 Agent 绕过。请继续其他可推进的工作，并在最终交付说明跳过原因。'
+    }
+    return '用户已要求本任务继续后台尝试；不要再次申请前台。请使用后台替代方案；无法后台完成的部分跳过并说明。'
+  }
+
+  function denyDecision(mode, cls, activity, decision) {
+    const reason = decision.reason ?? 'denied'
+    let message
+    if (reason.startsWith('protected-scene:')) {
+      message = '检测到受保护场景（' + sceneLabelOf(activity) + '）：智能模式默认静默保护，不弹窗打扰。请改用后台方案；无法后台完成的部分跳过并说明。'
+    } else if (reason === 'unknown-risk-verify') {
+      message = '无法确认该工具是否占用前台（' + (cls?.evidence ?? 'unknown') + '）。请先核实执行通道并寻找后台替代；确认需要前台后再申请，不要重复询问用户。'
+    } else if (reason === 'detection-unavailable') {
+      message = '无法读取当前用户活动或场景（检测失败）。请先尝试后台替代；无法确认时跳过非关键操作，不要默认弹窗阻塞任务。'
+    } else if (reason === 'normal-activity-protect') {
+      message = '普通软件持续活跃且设置为保护；请优先使用后台方案，避免打断用户。'
+    } else if (reason === 'lease-busy') {
+      message = '另一个受管会话正在使用真实前台；请稍后重试或改用后台方案。'
+    } else {
+      message = '前台操作被拒绝（' + reason + '）。请改用后台方案或跳过并说明。'
+    }
+    return denyResult(mode, cls, activity, message, reason)
+  }
+
+  async function evaluateForeground(exec, mode, cls, purpose, context = {}) {
     const sessionId = exec.agent?.session?.id
+    const rootId = rootSessionId(sessionId)
     if (mode === 'force-background') {
       const why = cls.risk === 'unknown'
-        ? `无法确认 ${exec.name} 是否占用前台（${cls.evidence}）`
-        : `拒绝可能占用前台的 ${exec.name}（${cls.evidence}）`
-      return denyResult(mode, cls, null, `执行模式=强制后台：${why}。请改用后台替代方案；若无法后台完成，跳过这一步并在最终交付中说明。`)
+        ? '无法确认 ' + exec.name + ' 是否占用前台（' + cls.evidence + '）'
+        : '拒绝可能占用前台的 ' + exec.name + '（' + cls.evidence + '）'
+      return denyResult(mode, cls, null, '执行模式=强制后台：' + why + '。请改用后台替代方案；若无法后台完成，跳过这一步并在最终交付中说明。', 'force-background')
     }
+    const denial = taskDenials.get(rootId)
+    if (denial) return denyResult(mode, cls, null, taskDenialMessage(denial), 'task-denied')
+
     const initialRevision = revisionForSessionId(sessionId)
-
     let activity = null
-    if (samplesActivity(mode)) activity = (await activityNow({ fresh: true })).activity
+    if (samplesActivity(mode)) activity = (await activityNow({ fresh: true, sessionId })).activity
     const level = activity?.level ?? 'unknown'
-    let lease = activeLease(sessionId)
-
-    // An explicit grant survives user activity; only the automatic Smart grant
-    // is re-evaluated. Same-session serialization still applies.
-    if (lease?.kind === 'explicit') {
-      if (!(await ensureNotBusy(sessionId, settings().mutexWaitMs))) {
-        return denyResult(mode, cls, activity, '当前会话已有前台动作正在执行；为避免真实输入交错，请等待它结束后再试。')
-      }
-      if (revisionForSessionId(sessionId) !== initialRevision) {
-        return denyResult(mode, cls, activity, '执行模式已切换，本次前台许可已失效；请按最新模式重新评估。')
-      }
-      return allowResult(exec, mode, cls, activity, 'explicit', purpose, 'user-grant')
-    }
-    if (lease?.kind === 'auto' && mode === 'smart' && level !== 'idle' && level !== 'light') {
-      revokeLease(sessionId, 'user-became-active')
-      lease = null
-      store.log({
-        decision: 'auto-lease-revoked', session: shortId(sessionId), tool: exec.name,
-        risk: cls.risk, activity: level, reason: 'user-became-active',
-      })
-    }
+    const scene = activity?.scene ?? null
 
     const staleDeny = () => denyResult(
       mode, cls, activity,
       '执行模式已切换，本次排队的前台操作已失效；请按最新模式重新评估，旧确认不会重新授予权限。',
+      'stale',
     )
 
-    const result = await withDecisionMutex(sessionId, async () => {
-      if (revisionForSessionId(sessionId) !== initialRevision) return staleDeny()
-      if (leaseHeldByOther(sessionId)) {
-        return denyResult(mode, cls, activity, '另一个受管会话正在使用真实前台。为避免争抢鼠标键盘，请稍后重试或改用后台方案。')
+    const lease = activeLease(sessionId)
+    if (lease?.kind === 'explicit') {
+      if (occupiedByOther(sessionId)) {
+        return denyResult(mode, cls, activity, '另一个受管会话正在使用真实前台；请稍后重试或改用后台方案。', 'lease-busy')
       }
       if (!(await ensureNotBusy(sessionId, settings().mutexWaitMs))) {
-        return denyResult(mode, cls, activity, '当前会话已有前台动作正在执行；为避免真实输入交错，请等待它结束后再试。')
+        return denyResult(mode, cls, activity, '当前会话已有前台动作正在执行；请等待它结束后再试。', 'busy-same-session')
       }
       if (revisionForSessionId(sessionId) !== initialRevision) return staleDeny()
+      touchLease(sessionId)
+      return allowResult(exec, mode, cls, activity, 'explicit', purpose, 'user-grant')
+    }
+
+    // Wait for another session outside the decision mutex; never hold the mutex
+    // while a foreground action or a user answer is pending.
+    if (occupiedByOther(sessionId)) {
+      const free = await waitForForegroundFree(sessionId, settings().mutexWaitMs)
+      if (!free) {
+        return denyResult(mode, cls, activity, '另一个受管会话正在使用真实前台；请稍后重试或改用后台方案。', 'lease-busy')
+      }
+    }
+
+    const first = await withDecisionMutex(sessionId, async () => {
+      if (revisionForSessionId(sessionId) !== initialRevision) return { action: 'stale' }
+      const currentDenial = taskDenials.get(rootId)
+      if (currentDenial) return { action: 'deny', reason: 'task-denied', denial: currentDenial }
+      if (occupiedByOther(sessionId)) return { action: 'deny', reason: 'lease-busy' }
+      if (!(await ensureNotBusy(sessionId, 0))) return { action: 'deny', reason: 'busy-same-session' }
       const current = activeLease(sessionId)
-      const decision = decideForeground({
+      return decideForeground({
         mode,
         level,
         risk: cls.risk,
+        scene,
         grant: current?.kind ?? null,
+        autonomy: autonomyOfAgent(exec.agent),
+        settings: settings(),
+        denied: false,
         leaseBlocked: false,
       })
-      if (decision.action === 'allow') {
-        if (revisionForSessionId(sessionId) !== initialRevision) return staleDeny()
-        if (decision.grant === 'auto' && !current) {
-          grantLease(sessionId, mode, 'auto', decision.reason)
-          markAgentInput(tracker, cachedActivity?.sample)
-        }
-        return allowResult(exec, mode, cls, activity, decision.grant ?? current?.kind ?? null, purpose, decision.reason)
-      }
-      if (decision.action === 'deny') {
-        const message = decision.reason === 'lease-busy'
-          ? '另一个受管会话正在使用真实前台，请稍后重试或改用后台方案。'
-          : '前台操作被拒绝。'
-        return denyResult(mode, cls, activity, message)
-      }
-      const answer = await askForeground(exec, { mode, activity, risk: cls.risk, expectedRevision: initialRevision })
-      if (answer.stale) {
-        store.log({
-          decision: 'stale-confirmation', session: shortId(sessionId), tool: exec.name,
-          risk: cls.risk, reason: answer.reason ?? 'mode-changed', purpose,
-        })
-        return staleDeny()
-      }
-      if (answer.allowed) {
-        if (revisionForSessionId(sessionId) !== initialRevision) return staleDeny()
-        grantLease(sessionId, mode, 'explicit', `user-approved:${decision.reason}`)
-        markAgentInput(tracker, cachedActivity?.sample)
-        return allowResult(exec, mode, cls, activity, 'explicit', purpose, decision.reason, 'user-allowed')
-      }
-      store.log({
-        decision: 'user-denied', session: shortId(sessionId), tool: exec.name,
-        risk: cls.risk, activity: level, reason: answer.choice || answer.reason || 'declined', purpose,
-      })
-      return denyResult(mode, cls, activity, answer.message ?? '前台操作被拒绝，请改用后台方案。')
     })
-    if (result === null) {
-      return denyResult(mode, cls, activity, '另一个受管会话正在进入前台执行，请稍后重试或改用后台方案。')
+    if (!first) {
+      return denyResult(mode, cls, activity, '另一个受管会话正在进入前台执行，请稍后重试或改用后台方案。', 'busy')
     }
-    return result
+    if (first.action === 'stale') return staleDeny()
+    if (first.action === 'deny') {
+      if (first.reason === 'task-denied') return denyResult(mode, cls, activity, taskDenialMessage(first.denial), 'task-denied')
+      if (first.reason === 'busy-same-session') return denyResult(mode, cls, activity, '当前会话已有前台动作正在执行；请等待它结束后再试。', 'busy-same-session')
+      return denyDecision(mode, cls, activity, first)
+    }
+    if (first.action === 'allow') {
+      const applied = await withDecisionMutex(sessionId, async () => {
+        if (revisionForSessionId(sessionId) !== initialRevision) return { stale: true }
+        if (occupiedByOther(sessionId)) return { busy: true }
+        if (first.grant === 'auto' && activeLease(sessionId) === null) {
+          grantLease(sessionId, mode, 'auto', first.reason)
+        }
+        return {
+          result: allowResult(exec, mode, cls, activity, first.grant ?? activeLease(sessionId)?.kind ?? null, purpose, first.reason),
+        }
+      })
+      if (!applied) return denyResult(mode, cls, activity, '另一个受管会话正在进入前台执行，请稍后重试或改用后台方案。', 'busy')
+      if (applied.stale) return staleDeny()
+      if (applied.busy) return denyResult(mode, cls, activity, '另一个受管会话正在使用真实前台；请稍后重试或改用后台方案。', 'lease-busy')
+      return applied.result
+    }
+
+    const answer = await askForeground(exec, {
+      mode,
+      activity,
+      risk: cls.risk,
+      expectedRevision: initialRevision,
+      reason: context.reason,
+      backgroundAlternative: context.backgroundAlternative,
+      backgroundBlockedReason: context.backgroundBlockedReason,
+      requireReason: context.requireReason === true,
+    })
+    if (answer.stale) {
+      store.log({
+        decision: 'stale-confirmation', session: shortId(sessionId), tool: exec.name,
+        risk: cls.risk, reason: answer.reason ?? 'mode-changed', purpose,
+      })
+      return staleDeny()
+    }
+    if (answer.missingReason) {
+      store.log({ decision: 'missing-reason', session: shortId(sessionId), tool: exec.name, purpose })
+      return denyResult(mode, cls, activity, answer.message, 'missing-reason')
+    }
+    if (answer.allowed) {
+      const applied = await withDecisionMutex(sessionId, async () => {
+        if (revisionForSessionId(sessionId) !== initialRevision) return { stale: true }
+        if (occupiedByOther(sessionId)) return { busy: true }
+        grantLease(sessionId, mode, 'explicit', 'user-approved:' + first.reason)
+        return {
+          result: allowResult(exec, mode, cls, activity, 'explicit', purpose, first.reason, 'user-allowed'),
+        }
+      })
+      if (!applied) return denyResult(mode, cls, activity, '另一个受管会话正在进入前台执行，请稍后重试或改用后台方案。', 'busy')
+      if (applied.stale) return staleDeny()
+      if (applied.busy) return denyResult(mode, cls, activity, '另一个受管会话正在使用真实前台；请稍后重试或改用后台方案。', 'lease-busy')
+      return applied.result
+    }
+
+    const decision = answer.decision === 'skip' ? 'skip' : 'background'
+    setTaskDenial(sessionId, decision, answer.choice || answer.reason || 'declined')
+    store.log({
+      decision: 'user-denied', session: shortId(sessionId), tool: exec.name,
+      risk: cls.risk, activity: level, scene: scene ?? '', reason: answer.choice || answer.reason || 'declined', purpose,
+    })
+    return denyResult(mode, cls, activity, taskDenialMessage({ decision }), 'task-denied')
   }
 
   function allowResult(exec, mode, cls, activity, grant, purpose, reason, decision = 'allow') {
     const sessionId = exec.agent?.session?.id
+    const rootId = rootSessionId(sessionId)
     pendingCalls.set(exec.callId, {
       sessionId,
+      rootId,
       mode,
       kind: grant,
       // Every foreground call gets a cooperative abort signal and a revision
@@ -691,22 +942,30 @@ export function apply(ctx, config = {}) {
       revision: revisionForSessionId(sessionId),
       risk: cls.risk,
       evidence: cls.evidence,
+      scene: activity?.scene ?? null,
+      level: activity?.level ?? null,
+      purpose,
     })
+    if (typeof sessionId === 'string') reserveForeground(exec, sessionId, rootId, cls, mode)
     store.log({
-      decision, session: shortId(exec.agent?.session?.id), tool: exec.name,
+      decision, session: shortId(sessionId), tool: exec.name, call: exec.callId,
       risk: cls.risk, evidence: cls.evidence, grant: grant ?? '',
-      activity: activity?.level ?? null, reason, purpose,
+      activity: activity?.level ?? null, scene: activity?.scene ?? '',
+      reason, purpose,
     })
     return { allow: true, mode, cls, activity }
   }
 
-  function denyResult(mode, cls, activity, message) {
+  function denyResult(mode, cls, activity, message, detail = 'denied') {
     return {
       allow: false,
       mode,
       cls,
       activity,
-      denial: { reason: message, info: { name: 'ExecutionModeBlocked', code: DENY_CODE } },
+      denial: {
+        reason: message,
+        info: { name: 'ExecutionModeBlocked', code: DENY_CODE, detail },
+      },
     }
   }
 
@@ -778,6 +1037,13 @@ export function apply(ctx, config = {}) {
           info: { name: 'ExecutionModeBlocked', code: DENY_CODE },
         }
       }
+      if (mode === 'smart') {
+        return {
+          kind: 'deny',
+          reason: '智能模式：无法确认该调用的前台风险（检测失败）。请先核实执行通道并寻找后台替代；无法确认时跳过非关键操作，不要反复询问用户。',
+          info: { name: 'ExecutionModeBlocked', code: DENY_CODE, detail: 'detection-failed' },
+        }
+      }
       return next()
     }
   })
@@ -816,6 +1082,7 @@ export function apply(ctx, config = {}) {
     let controller = null
     let original = null
     let onAbort = null
+    let outcome = 'call-completed'
     try {
       if (pending.abortable) {
         controller = new AbortController()
@@ -823,21 +1090,65 @@ export function apply(ctx, config = {}) {
         onAbort = () => controller.abort(original.reason)
         if (original?.aborted) controller.abort(original.reason)
         else original?.addEventListener?.('abort', onAbort, { once: true })
-        // A mode switch may have happened between pre-execute and dispatch.
-        if (pending.revision !== revisionForSessionId(pending.sessionId)) {
-          store.log({
-            decision: 'stale-dispatch', session: shortId(pending.sessionId),
-            tool: exec.name, reason: 'mode-changed',
-          })
-          controller.abort(new Error('mode-changed'))
-        }
+        // Install the cancellable signal before any async recheck so a mode
+        // switch or task end can abort the call while it is being verified.
         exec.signal = controller.signal
         const set = foregroundControllers.get(pending.sessionId) ?? new Set()
         set.add(controller)
         foregroundControllers.set(pending.sessionId, set)
+        const abortWith = (reason) => {
+          if (!controller.signal.aborted) controller.abort(new Error(reason))
+          store.log({
+            decision: 'dispatch-blocked', session: shortId(pending.sessionId),
+            tool: exec.name, reason, purpose: pending.purpose,
+          })
+        }
+        // Recheck the latest state immediately before dispatch: a stale grant,
+        // a task denial or another session's occupancy must not go through.
+        if (taskDenialFor(pending.sessionId)) abortWith('task-denied')
+        if (pending.revision !== revisionForSessionId(pending.sessionId)) abortWith('mode-changed')
+        if (occupiedByOther(pending.sessionId)) abortWith('lease-busy')
+        if (pending.mode === 'smart' && pending.kind === 'auto' && !controller.signal.aborted) {
+          try {
+            const fresh = (await activityNow({ fresh: true, sessionId: pending.sessionId })).activity
+            if (fresh.protected) abortWith('protected-scene:' + (fresh.scene ?? 'unknown'))
+            else if (fresh.level === 'unknown') abortWith('detection-unavailable')
+            else if (settings().smartNormalPolicy === 'protect' && (fresh.level === 'active' || fresh.level === 'high')) {
+              abortWith('normal-activity-protect')
+            }
+          } catch {
+            // A failed recheck does not invent a foreground risk; the original
+            // decision already handled an unavailable probe.
+          }
+        }
+        if (!controller.signal.aborted) {
+          // Re-check after the async probe: another session may have reserved or
+          // dispatched while this call was verifying the scene.
+          if (taskDenialFor(pending.sessionId)) abortWith('task-denied')
+          else if (occupiedByOther(pending.sessionId)) abortWith('lease-busy')
+        }
+        if (!controller.signal.aborted) {
+          // Track the simulated input during the actual dispatch lifecycle, not
+          // only when the permission was granted.
+          markAgentInput(tracker, cachedActivity?.sample, Date.now(), pending.sessionId)
+        }
       }
-      return await next()
+      if (pending.sessionId) beginOccupancy(exec, pending)
+      const result = await next()
+      if (result?.isError === true) outcome = 'call-failed'
+      return result
+    } catch (error) {
+      outcome = 'call-failed'
+      throw error
     } finally {
+      if (controller?.signal.aborted === true) outcome = 'call-aborted'
+      store.log({
+        decision: outcome, session: shortId(pending.sessionId), tool: exec.name, call: exec.callId,
+        risk: pending.risk, evidence: pending.evidence, grant: pending.kind ?? '',
+        scene: pending.scene ?? '', activity: pending.level ?? null, purpose: pending.purpose,
+      })
+      endOccupancy(pending.sessionId, exec.callId)
+      releaseReservation(exec.callId, 'dispatched')
       if (controller !== null) {
         const set = foregroundControllers.get(pending.sessionId)
         if (set) {
@@ -845,13 +1156,19 @@ export function apply(ctx, config = {}) {
           if (set.size === 0) foregroundControllers.delete(pending.sessionId)
         }
         if (original && onAbort) original.removeEventListener?.('abort', onAbort)
+        endAgentInput(tracker, pending.sessionId)
       }
       if (pending.sessionId) busySessions.delete(pending.sessionId)
       pendingCalls.delete(exec.callId)
     }
   })
 
-  ctx.on('tools/result', (exec) => {
+  ctx.on('tools/result', (exec, result) => {
+    const pending = pendingCalls.get(exec.callId)
+    if (pending) {
+      releaseReservation(exec.callId, 'result')
+      endOccupancy(pending.sessionId, exec.callId)
+    }
     pendingCalls.delete(exec.callId)
   })
 
@@ -911,14 +1228,22 @@ export function apply(ctx, config = {}) {
 
   ctx.on('session/event', (session, event) => {
     if (event?.type === 'turn/end') {
+      abortForeground(session?.id, 'turn-end')
       revokeLease(session?.id, 'turn-end')
       abortPendingAsks(session?.id)
+      if (session?.id === rootSessionId(session?.id)) clearTaskDenial(session?.id)
+      releaseReservationsForSession(session?.id, 'turn-end')
+      clearOccupancy(session?.id)
     }
   })
 
   ctx.on('session/disposed', (session) => {
+    abortForeground(session?.id, 'session-disposed')
     revokeLease(session?.id, 'session-disposed')
     abortPendingAsks(session?.id)
+    clearTaskDenial(session?.id)
+    releaseReservationsForSession(session?.id, 'session-disposed')
+    clearOccupancy(session?.id)
     askChains.delete(session?.id)
     foregroundControllers.delete(session?.id)
     smartSessions.delete(session?.id)
@@ -927,8 +1252,12 @@ export function apply(ctx, config = {}) {
   })
 
   ctx.on('agent/error', ({ agent }) => {
+    abortForeground(agent?.session?.id, 'agent-error')
     revokeLease(agent?.session?.id, 'agent-error')
     abortPendingAsks(agent?.session?.id)
+    clearTaskDenial(agent?.session?.id)
+    releaseReservationsForSession(agent?.session?.id, 'agent-error')
+    clearOccupancy(agent?.session?.id)
   })
 
   // 6. The light model-facing status/confirmation tool.
@@ -939,6 +1268,9 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => () => {
     for (const id of [...leases.keys()]) revokeLease(id, 'unload')
+    for (const callId of [...foregroundReservations.keys()]) releaseReservation(callId, 'unload')
+    taskDenials.clear()
+    foregroundOccupancy.clear()
     if (historySampler !== null) clearInterval(historySampler)
     historySampler = null
     smartSessions.clear()
@@ -1010,13 +1342,17 @@ export function apply(ctx, config = {}) {
         'Inspect the current session execution mode or request a temporary foreground permit before desktop work. '
         + 'action=status returns the mode, the five-level Windows activity (idle/light/active/high/unknown), the 10-second input count and the remaining permission. '
         + 'action=request_foreground asks when the mode requires it and returns granted or denied with guidance. '
+        + 'Call request_foreground only immediately before a concrete foreground operation, with the concrete reason and any background alternative you already evaluated. '
         + 'Single foreground tool calls are checked automatically; call this before a multi-step desktop workflow.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           action: { type: 'string', enum: ['status', 'request_foreground'], description: 'status or request_foreground' },
-          reason: { type: 'string', description: 'Why the foreground is needed; mentioned in the confirmation.' },
+          reason: { type: 'string', description: 'Why the foreground is needed, in concrete terms; shown in the confirmation.' },
+          operation: { type: 'string', description: 'The concrete operation that needs the foreground.' },
+          background_alternative: { type: 'string', description: 'A background alternative already considered, or why none works.' },
+          background_blocked_reason: { type: 'string', description: 'Why the background alternative cannot complete the work.' },
         },
         required: ['action'],
       },
@@ -1059,6 +1395,12 @@ export function apply(ctx, config = {}) {
           mode,
           { risk: 'foreground', evidence: 'explicit-request' },
           'request',
+          {
+            reason: [args?.operation, args?.reason].filter((item) => typeof item === 'string' && item.trim().length > 0).join('；'),
+            backgroundAlternative: typeof args?.background_alternative === 'string' ? args.background_alternative : '',
+            backgroundBlockedReason: typeof args?.background_blocked_reason === 'string' ? args.background_blocked_reason : '',
+            requireReason: true,
+          },
         )
         if (result.allow) {
           const lease = activeLease(sessionId)
@@ -1171,7 +1513,7 @@ export function apply(ctx, config = {}) {
         const mode = effectiveModeForId(sessionId)
         const autonomy = effectiveAutonomyForId(sessionId)
         const reporting = effectiveReportingForId(sessionId)
-        const activity = samplesActivity(mode) ? publicActivity((await activityNow()).activity) : null
+        const activity = samplesActivity(mode) ? publicActivity((await activityNow({ sessionId })).activity) : null
         const lease = activeLease(sessionId)
         let pending = busySessions.has(sessionId)
         if (!pending) {
@@ -1188,6 +1530,8 @@ export function apply(ctx, config = {}) {
           pending,
           inherited: session ? isSubagentSession(session) : false,
           activity,
+          denial: taskDenialFor(sessionId),
+          protected: activity?.protected === true,
           permission: lease
             ? { state: 'granted', kind: lease.kind, expiresInSeconds: Math.max(0, Math.round((lease.expiresAt - Date.now()) / 1000)) }
             : { state: 'none' },
@@ -1210,6 +1554,9 @@ export function apply(ctx, config = {}) {
         }
         const before = effectiveModeForId(sessionId)
         store.setSessionMode(sessionId, request.mode, 'user')
+        // A user mode choice starts a fresh permission context: clear the task's
+        // background/skip denial even when the mode id is unchanged.
+        clearTaskDenial(sessionId)
         const changed = before !== request.mode
         if (changed) {
           bumpRevision(sessionId)
@@ -1285,6 +1632,8 @@ export function apply(ctx, config = {}) {
         const beforeModes = new Map()
         forEachLiveSession((session) => beforeModes.set(session.id, modeOfSession(session)))
         store.setSettings(patch)
+        history.setWindowMs((settings().activityWindowSec ?? 10) * 1000)
+        cachedActivity = null
         if (settings().defaultMode !== beforeDefault) {
           forEachLiveSession((session) => {
             const after = modeOfSession(session)
@@ -1334,6 +1683,9 @@ export function apply(ctx, config = {}) {
       protectVideo: value.protectVideo,
       protectMeetings: value.protectMeetings,
       protectPresentations: value.protectPresentations,
+      protectScreenShare: value.protectScreenShare,
+      smartNormalPolicy: value.smartNormalPolicy,
+      smartProtectedPolicy: value.smartProtectedPolicy,
       protectedApps: value.protectedApps,
       leaseMs: value.leaseMs,
       singleForegroundLease: value.singleForegroundLease,

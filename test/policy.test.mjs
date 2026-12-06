@@ -30,16 +30,21 @@ test('defaults: 15s threshold and a 10s activity window', () => {
   const value = settings()
   assert.equal(value.idleThresholdSec, 15)
   assert.equal(value.activityWindowSec, 10)
-  assert.equal(DEFAULT_SETTINGS.settingsVersion, 4)
+  assert.equal(DEFAULT_SETTINGS.settingsVersion, 5)
   assert.equal(DEFAULT_SETTINGS.defaultAutonomy, 'your-call')
   assert.equal(DEFAULT_SETTINGS.defaultReporting, 'quiet')
+  assert.equal(DEFAULT_SETTINGS.smartNormalPolicy, 'allow')
+  assert.equal(DEFAULT_SETTINGS.smartProtectedPolicy, 'silent')
+  assert.equal(DEFAULT_SETTINGS.protectScreenShare, true)
 })
 
 test('settings migration only rewrites the untouched old 60s default', () => {
   assert.equal(normalizeSettings({ idleThresholdSec: 60 }).idleThresholdSec, 15)
-  assert.equal(normalizeSettings({ idleThresholdSec: 60, settingsVersion: 4 }).idleThresholdSec, 60)
+  assert.equal(normalizeSettings({ idleThresholdSec: 60, settingsVersion: 5 }).idleThresholdSec, 60)
   assert.equal(normalizeSettings({ idleThresholdSec: 45 }).idleThresholdSec, 45)
-  assert.equal(migrateSettings({}).settingsVersion, 4)
+  assert.equal(migrateSettings({}).settingsVersion, 5)
+  assert.equal(migrateSettings({}).smartNormalPolicy, 'allow')
+  assert.equal(migrateSettings({}).smartProtectedPolicy, 'silent')
   assert.equal(migrateSettings({ defaultMode: 'force-background' }).defaultAutonomy, 'autopilot')
   assert.equal(migrateSettings({}).defaultReporting, 'quiet')
 })
@@ -104,23 +109,38 @@ test('high scenes respect protection toggles and custom apps', () => {
   assert.equal(fullscreenOnly.level, 'active')
 })
 
-test('decideForeground: modes and grants', () => {
+test('decideForeground: scene-first Smart mode', () => {
+  const defaults = { smartNormalPolicy: 'allow', smartProtectedPolicy: 'silent' }
   assert.equal(decideForeground({ mode: 'casual', level: 'active' }).action, 'allow')
   assert.equal(decideForeground({ mode: 'force-background', level: 'idle' }).action, 'deny')
   assert.equal(decideForeground({ mode: 'foreground', level: 'active' }).action, 'allow')
   assert.equal(decideForeground({ mode: 'background-first', level: 'idle' }).action, 'ask')
-  assert.equal(decideForeground({ mode: 'smart', level: 'idle' }).grant, 'auto')
-  assert.equal(decideForeground({ mode: 'smart', level: 'light' }).action, 'allow')
-  assert.equal(decideForeground({ mode: 'smart', level: 'active' }).action, 'ask')
-  assert.equal(decideForeground({ mode: 'smart', level: 'high' }).action, 'ask')
-  assert.equal(decideForeground({ mode: 'smart', level: 'unknown' }).action, 'ask')
-  assert.equal(decideForeground({ mode: 'smart', level: 'idle', risk: 'unknown' }).action, 'ask')
+
+  // Ordinary activity is not a reason to pop up.
+  assert.equal(decideForeground({ mode: 'smart', level: 'idle', settings: defaults }).grant, 'auto')
+  assert.equal(decideForeground({ mode: 'smart', level: 'light', settings: defaults }).action, 'allow')
+  assert.equal(decideForeground({ mode: 'smart', level: 'active', settings: defaults }).action, 'allow')
+  assert.equal(decideForeground({ mode: 'smart', level: 'high', settings: defaults }).action, 'allow')
+
+  // A protected scene silently prefers background by default.
+  assert.equal(decideForeground({ mode: 'smart', level: 'high', scene: 'game', settings: defaults }).action, 'deny')
+  assert.equal(decideForeground({ mode: 'smart', level: 'high', scene: 'game', settings: { ...defaults, smartProtectedPolicy: 'ask' } }).action, 'ask')
+  assert.equal(decideForeground({ mode: 'smart', level: 'high', scene: 'meeting', autonomy: 'autopilot', settings: { ...defaults, smartProtectedPolicy: 'ask' } }).action, 'deny')
+
+  // Failed detection and unknown risk return guidance, not a popup.
+  assert.equal(decideForeground({ mode: 'smart', level: 'unknown', settings: defaults }).reason, 'detection-unavailable')
+  assert.equal(decideForeground({ mode: 'smart', level: 'idle', risk: 'unknown', settings: defaults }).reason, 'unknown-risk-verify')
+
+  // The optional normal-activity protection.
+  assert.equal(decideForeground({ mode: 'smart', level: 'active', settings: { ...defaults, smartNormalPolicy: 'protect' } }).action, 'deny')
+
   // An explicit user grant is not revoked by ongoing activity.
-  assert.equal(decideForeground({ mode: 'smart', level: 'high', grant: 'explicit' }).action, 'allow')
-  // An automatic grant is re-evaluated.
-  assert.equal(decideForeground({ mode: 'smart', level: 'active', grant: 'auto' }).action, 'ask')
-  assert.equal(decideForeground({ mode: 'smart', level: 'light', grant: 'auto' }).action, 'allow')
+  assert.equal(decideForeground({ mode: 'smart', level: 'high', grant: 'explicit', settings: defaults }).action, 'allow')
+  // An automatic grant survives ordinary activity but not a protected scene.
+  assert.equal(decideForeground({ mode: 'smart', level: 'active', grant: 'auto', settings: defaults }).action, 'allow')
+  assert.equal(decideForeground({ mode: 'smart', level: 'high', scene: 'game', grant: 'auto', settings: defaults }).action, 'deny')
   assert.equal(decideForeground({ mode: 'smart', level: 'idle', leaseBlocked: true }).action, 'deny')
+  assert.equal(decideForeground({ mode: 'smart', level: 'idle', denied: { decision: 'background' } }).reason, 'task-denied')
 })
 
 /* ------------------------------------------------------------------ */
@@ -387,6 +407,42 @@ test('reporting prompts: quiet suppresses narration, talkative reports milestone
   assert.ok(talkative.includes('用户可见的助手消息'))
   assert.ok(talkative.includes('不要把内部思考过程当成进度汇报'))
   assert.ok(talkative.includes('不因汇报增加无意义询问'))
+})
+
+test('sceneOf: corroborated scenes, windowed games and media playback', () => {
+  const defaults = { ...DEFAULT_SETTINGS, protectedApps: [] }
+  const base = { ok: true, idleMs: 2000, process: 'Code', title: 'main.js', fullscreen: false, coverRatio: 0.4 }
+
+  assert.equal(sceneOf({ ...base, process: 'cs2', title: 'Counter-Strike 2', coverRatio: 0.92 }, defaults).scene, 'game')
+  assert.equal(sceneOf({ ...base, process: 'cs2', title: 'Counter-Strike 2', fullscreen: true }, defaults).scene, 'game')
+  // Steam alone is not a game.
+  assert.equal(sceneOf({ ...base, process: 'steam', title: 'Steam' }, defaults).scene, null)
+  // A small game window is not enough by process name alone.
+  assert.equal(sceneOf({ ...base, process: 'cs2', title: 'Counter-Strike 2', coverRatio: 0.5 }, defaults).scene, null)
+
+  assert.equal(sceneOf({ ...base, process: 'chrome', title: 'YouTube', fullscreen: true, media: { playing: true, app: 'Chrome' } }, defaults).scene, 'video')
+  assert.equal(sceneOf({ ...base, process: 'code', title: 'main.js', media: { playing: true, app: 'Chrome' } }, defaults).scene, null)
+  assert.equal(sceneOf({ ...base, process: 'vlc', title: 'movie.mkv', fullscreen: true }, defaults).scene, 'video')
+
+  assert.equal(sceneOf({ ...base, process: 'teams', title: 'Weekly sync', camInUse: true, camApps: ['teams'] }, defaults).scene, 'meeting')
+  assert.equal(sceneOf({ ...base, process: 'teams', title: 'Weekly sync' }, defaults).scene, null)
+  assert.equal(sceneOf({ ...base, process: 'teams', title: '屏幕共享 - Weekly sync' }, defaults).scene, 'share')
+  assert.equal(sceneOf({ ...base, process: 'powerpnt', title: 'Deck', fullscreen: true }, defaults).scene, 'presentation')
+  assert.equal(sceneOf({ ...base, process: 'notepad', title: 'notes', fullscreen: true }, defaults).scene, 'fullscreen')
+
+  const custom = { ...defaults, protectedApps: ['code'] }
+  assert.equal(sceneOf({ ...base, process: 'code' }, custom).scene, 'custom')
+})
+
+test('classifyActivity: protected scene wins over input frequency', () => {
+  const defaults = { ...DEFAULT_SETTINGS, protectedApps: [] }
+  const game = classifyActivity({ ok: true, idleMs: 0, process: 'cs2', title: 'CS2', fullscreen: true }, defaults, { inputEvents: 0, confidence: 'high' })
+  assert.equal(game.level, 'high')
+  assert.equal(game.protected, true)
+  assert.equal(game.scene, 'game')
+  const office = classifyActivity({ ok: true, idleMs: 500, process: 'Code', title: 'main.js', fullscreen: false }, defaults, { inputEvents: 2, confidence: 'high' })
+  assert.equal(office.level, 'active')
+  assert.equal(office.protected, false)
 })
 
 test('normalize helpers', () => {

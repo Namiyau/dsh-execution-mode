@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Execution mode",
-    "description": "Three-axis Execution, Autonomy & Reporting Control for DeepSeek Harness: five execution modes decide where to work, four autonomy modes decide how proactive to be, and two reporting modes (Quiet / Talkative) decide how much progress text appears. The three buttons switch and inherit independently; execution keeps tool routing, activity awareness, foreground grants and the guard; autonomy reduces process approvals and over-engineering; reporting only changes narration, never safety approvals or final delivery."
+    "description": "Three-axis control for DeepSeek Harness: five execution modes with scene-first Smart protection (games, video, meetings, presentations and screen sharing stay in the background; ordinary office work may use the foreground), four autonomy modes and two reporting modes. The three buttons switch independently; a foreground refusal is remembered for the task; native Windows probes read the foreground window, media playback and camera/microphone use without screenshots or titles."
   }
 }

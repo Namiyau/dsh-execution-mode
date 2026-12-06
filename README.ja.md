@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.5-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.6-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-76%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-80%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.5">ダウンロード</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6">ダウンロード</a> ·
   <a href="docs/technical.ja.md">技術ドキュメント</a> ·
   <a href="CHANGELOG.md">変更履歴</a> ·
   <a href="TEST-REPORT.md">テストレポート</a> ·
@@ -51,12 +51,27 @@
 | モード | ひとことで |
 | --- | --- |
 | カジュアル | DSH 本来の動作。追加ルールなし |
-| スマート | できるだけバックグラウンド。アイドル時は前面も可 |
+| スマート | シーン優先：通常業務は必要な前面操作を許可。ゲーム/動画/会議/発表/画面共有は静かに背面へ |
 | フォアグラウンド | 画面が必要ならそのまま実行。余計に聞かない |
 | バックグラウンド優先 | 基本は背面。前面が必要なら先に確認 |
 | 強制バックグラウンド | 前面を取らない。できない部分は飛ばして報告 |
 
 ゲーム中のダウンロード、会議中のファイル整理、夜間のテスト実行に向いています。勝手にウィンドウを前面に出したりしません。
+
+### スマートモードの判断
+
+「最後にクリックしてから何秒か」ではなく、「今は邪魔してよい状況か」を先に見ます：
+
+| 状況 | 動作 |
+| --- | --- |
+| アイドル / 無人 | 必要なら前面をそのまま使う |
+| 通常の事務・開発・閲覧・チャット | 必要な前面操作を許可。ポップアップしない |
+| ゲーム（ウィンドウ含む）・動画・会議・発表・画面共有・カスタムアプリ | 静かに背面へ。邪魔しない |
+| 他の管理セッションが前面を使用中 | 少し待ってから背面または後で再試行 |
+| 検出失敗 / 不明なリスク | 経路を確認し、背面代替を優先。繰り返し聞かない |
+
+- 「背面で続ける」「スキップ」を一度選ぶと、そのタスクでは再確認しません。別ツール・別引数・サブエージェントでも回避できません。タスク終了または実行方式の切替でリセットされます。
+- 設定で、通常時の保護、保護シーンの静か/確認、各シーンのスイッチ、カスタム保護アプリ、入力頻度ウィンドウを変更できます。
 
 ### 🧠 自律モード——分かんないから、任せた
 
@@ -103,7 +118,7 @@
 
 必要環境：**DeepSeek Harness Desktop 0.2.2-rc.5 以上**（0.2.3 開発版も可）、**Windows 10/11**。
 
-1. [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.5) から `dsh-execution-mode-0.2.5.tgz` をダウンロードして展開。
+1. [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6) から `dsh-execution-mode-0.2.6.tgz` をダウンロードして展開。
 2. 設定 → プラグイン → プラグインを追加 で展開先を選択。
 3. 新しいセッションを作成すると、入力欄の左に 3 つのボタンが表示されます。
 

@@ -65,6 +65,9 @@ public static class DshExecActivity
     [DllImport("user32.dll")]
     public static extern bool SetProcessDPIAware();
 
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int index);
+
     private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     private const uint MONITOR_DEFAULTTONEAREST = 2;
 
@@ -123,6 +126,84 @@ Add-Type -TypeDefinition $source -Language CSharp | Out-Null
 # then share one coordinate space for the full-screen comparison.
 try { [void][DshExecActivity]::SetProcessDPIAware() } catch { }
 
+# Media sessions and device usage are cached: the probe is sampled every 2s and
+# these queries are more expensive than window metadata. No content is read.
+$script:mediaCache = @{ at = 0; supported = $null; value = @{ playing = $false; app = '' } }
+$script:deviceCache = @{ at = 0; value = @{ mic = $false; cam = $false; micApps = @(); camApps = @() } }
+
+function Get-MediaState {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($script:mediaCache.supported -eq $false) { return $script:mediaCache.value }
+    if ($now - $script:mediaCache.at -lt 5000) { return $script:mediaCache.value }
+    $script:mediaCache.at = $now
+    try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
+        $mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
+        $op = $mgrType::RequestAsync()
+        $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+            $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+        })[0]
+        $task = $asTask.MakeGenericMethod($mgrType).Invoke($null, @($op))
+        if (-not $task.Wait(1500)) { throw 'media session timeout' }
+        $mgr = $task.Result
+        $playingApp = ''
+        foreach ($session in $mgr.GetSessions()) {
+            try {
+                $info = $session.GetPlaybackInfo()
+                if ($info.PlaybackStatus.ToString() -eq 'Playing') {
+                    $playingApp = [string]$session.SourceAppUserModelId
+                    break
+                }
+            } catch { }
+        }
+        $script:mediaCache.supported = $true
+        $script:mediaCache.value = @{ playing = ($playingApp.Length -gt 0); app = $playingApp }
+    } catch {
+        $script:mediaCache.supported = $false
+        $script:mediaCache.value = @{ playing = $false; app = '' }
+    }
+    return $script:mediaCache.value
+}
+
+function Get-DeviceUse {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($now - $script:deviceCache.at -lt 3000) { return $script:deviceCache.value }
+    $script:deviceCache.at = $now
+    $result = @{ mic = $false; cam = $false; micApps = @(); camApps = @() }
+    foreach ($device in @('microphone', 'webcam')) {
+        $base = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$device"
+        if (-not (Test-Path $base)) { continue }
+        $entries = @()
+        foreach ($direct in (Get-ChildItem $base -ErrorAction SilentlyContinue)) {
+            if ($direct.PSChildName -eq 'NonPackaged') {
+                $entries += Get-ChildItem $direct.PSPath -ErrorAction SilentlyContinue
+            } else {
+                $entries += $direct
+            }
+        }
+        $active = New-Object System.Collections.ArrayList
+        foreach ($entry in $entries) {
+            $props = Get-ItemProperty $entry.PSPath -ErrorAction SilentlyContinue
+            if ($null -eq $props -or $null -eq $props.LastUsedTimeStart) { continue }
+            $start = [int64]$props.LastUsedTimeStart
+            $stop = 0
+            if ($null -ne $props.LastUsedTimeStop) { $stop = [int64]$props.LastUsedTimeStop }
+            if ($start -le 0) { continue }
+            if ($stop -eq 0 -or $stop -lt $start) {
+                $name = $entry.PSChildName
+                $name = ($name -split '#')[-1]
+                $name = [System.IO.Path]::GetFileNameWithoutExtension($name)
+                if ($name.Length -gt 0) { [void]$active.Add($name) }
+            }
+        }
+        $unique = @($active | Select-Object -Unique | Select-Object -First 6)
+        if ($device -eq 'microphone') { $result.mic = $unique.Count -gt 0; $result.micApps = $unique }
+        else { $result.cam = $unique.Count -gt 0; $result.camApps = $unique }
+    }
+    $script:deviceCache.value = $result
+    return $result
+}
+
 function New-Sample {
     $hwnd = [DshExecActivity]::GetForegroundWindow()
     if ($hwnd -eq [IntPtr]::Zero) {
@@ -150,6 +231,17 @@ function New-Sample {
     $process = [DshExecActivity]::ProcessName($processId)
     $className = [DshExecActivity]::ClassName($hwnd)
 
+    $coverRatio = 0.0
+    if ($hasRect -and $hasMonitor) {
+        $windowArea = [double]([Math]::Max(0, $rect.Right - $rect.Left)) * [Math]::Max(0, $rect.Bottom - $rect.Top)
+        $monitorArea = [double]([Math]::Max(0, $monitor.rcMonitor.Right - $monitor.rcMonitor.Left)) * [Math]::Max(0, $monitor.rcMonitor.Bottom - $monitor.rcMonitor.Top)
+        if ($monitorArea -gt 0) { $coverRatio = [Math]::Min(1.0, [Math]::Max(0.0, $windowArea / $monitorArea)) }
+    }
+    if ($fullscreen) { $coverRatio = 1.0 }
+
+    $media = Get-MediaState
+    $devices = Get-DeviceUse
+
     # The desktop shell covers the screen but is not a full-screen app.
     if ($fullscreen -and ($process -ieq 'explorer') -and ($className -in @('Progman', 'WorkerW', 'SHELLDLL_DefView'))) {
         $fullscreen = $false
@@ -165,6 +257,14 @@ function New-Sample {
         className = $className
         minimized = [DshExecActivity]::IsIconic($hwnd)
         fullscreen = [bool]$fullscreen
+        coverRatio = [Math]::Round($coverRatio, 3)
+        monitorCount = [DshExecActivity]::GetSystemMetrics(80)
+        micInUse = [bool]$devices.mic
+        camInUse = [bool]$devices.cam
+        micApps = @($devices.micApps)
+        camApps = @($devices.camApps)
+        media = @{ playing = [bool]$media.playing; app = [string]$media.app }
+        mediaSupported = ($script:mediaCache.supported -ne $false)
         rect      = if ($hasRect) { @{ left = $rect.Left; top = $rect.Top; right = $rect.Right; bottom = $rect.Bottom } } else { $null }
         monitor   = if ($hasMonitor) { @{ left = $monitor.rcMonitor.Left; top = $monitor.rcMonitor.Top; right = $monitor.rcMonitor.Right; bottom = $monitor.rcMonitor.Bottom } } else { $null }
     }

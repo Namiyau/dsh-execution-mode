@@ -1,6 +1,6 @@
 # dsh-execution-mode 技术说明
 
-> 对应版本 `0.2.5`。本文只讲实现与边界，用户向介绍见 [README](../README.md)。
+> 对应版本 `0.2.6`。本文只讲实现与边界，用户向介绍见 [README](../README.md)。
 
 ## 1. 架构总览
 
@@ -29,6 +29,24 @@ Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
 - 执行方式为 `casual` 时返回空串；自主模式为 `native` 时返回空串；汇报模式两种都会返回一段简短约束（默认 `quiet`）。
 - 因此“随意 + 原生”只保证这两个轴不注入，不是整个插件完全无提示词。
 
+## 2.1 场景优先的智能模式（v0.2.6）
+
+智能模式先判断“当前是否适合打扰”，再决定前台：
+
+| 条件 | 决策 |
+| --- | --- |
+| 受保护场景（game/video/meeting/presentation/share/custom） | 默认静默拒绝前台，建议后台；设置为 ask 时才询问；autopilot 始终静默 |
+| 工具风险 unknown | 拒绝并提示先核实执行通道/后台替代，不弹窗 |
+| 活动检测失败（unknown） | 拒绝并提示跳过非关键操作，不弹窗 |
+| 系统空闲 | 允许，自动许可 |
+| 普通办公/编程/浏览/聊天 | 允许，自动许可；不因持续输入弹窗 |
+| 普通软件活跃 + smartNormalPolicy=protect | 静默保护（或 ask） |
+| 其他会话占用前台 | 有限等待后拒绝并建议后台 |
+
+- 拒绝状态按根会话保存：`taskDenials`，覆盖不同工具/参数/子 Agent；turn/end 或用户切换执行方式清除。
+- 允许状态是显式/自动许可；派发前还会重新检查任务拒绝、模式和场景。
+- 场景证据：前台窗口/进程/类名/全屏/覆盖比例、媒体会话播放状态、摄像头/麦克风占用、会议/共享标题、自定义保护列表。进程名单独不构成保护场景。
+
 ## 3. 会话状态与继承
 
 - 会话条目：`{ mode, source, autonomy, autonomySource, reporting, reportingSource }`。
@@ -45,13 +63,17 @@ Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
 - 每个会话有一个 revision 令牌；子 Agent 的令牌组合父链版本。
 - 有效的**执行方式**切换会 `bumpRevision` 并作废：打开的前台确认、排队操作、临时前台许可、已放行未派发的调用；在途前台调用收到协作式 `AbortSignal`。
 - **自主模式 / 汇报模式**切换不递增 revision、不撤销许可、不取消工具；只在下一次提示词组装生效。
+- 用户切换执行方式还会清除任务级拒绝（taskDenials）和未派发预约。
 - 重新选择当前模式不递增 revision；修改默认模式只作废实际受影响的会话。
 
 ## 5. 前台许可、互斥与 Guard
 
 - 许可类型：`auto`（智能模式自动）与 `explicit`（用户明确允许）。
+- **授权与占用分离**：许可只是“可以做”，真正的资源锁是 foregroundOccupancy，只在 tools/execute 到结果期间持有；foregroundReservations 是派发前 15 秒预约，未派发会自动释放并记录 allowed-not-dispatched。
+- 等待用户回答时不持有全局决策互斥锁；其他会话占用时在锁外有限等待。
 - `auto` 在活动达到 `active/high` 时撤销；`explicit` 不因用户仍活跃而反复撤销。
 - 许可绑定会话、任务与 modeRevision；`turn/end`、`agent/error`、会话销毁、执行方式切换、TTL 到期都会失效。
+- 许可到期时若正在执行前台动作，会续期而不是中止；动作结束后再按最新状态处理。
 - 跨会话决策互斥 + 会话级租约 + 同会话并发串行；另一个会话占用前台时拒绝并提示稍后重试。
 - `ctx.tools.guard` 在强制后台模式下同步拒绝前台/未知风险，异常时 fail closed。
 - `ctx.on('tools/pre-execute')` 做完整决策与确认；`tools/execute` 负责协作式取消与 stale 检查。
@@ -79,7 +101,10 @@ Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
 ## 7. 活动模型
 
 - 五级：`idle / light / active / high / unknown`。
-- 默认空闲阈值 15 秒；同时看最近 10 秒输入次数。
+- 默认空闲阈值 15 秒；输入频率窗口由 activityWindowSec 配置并真正用于 createActivityHistory。
+- 受保护场景优先于输入频率：游戏/影音/会议/演示/共享/自定义应用直接判为高干扰。
+- 原生探针额外读取媒体会话播放状态、摄像头/麦克风占用、窗口覆盖比例和显示器数量；媒体/设备查询短时缓存，失败标记 mediaSupported:false。
+- 输入追踪按会话区分：当前会话的模拟输入、其他会话的模拟输入、真实用户输入；在 tools/execute 生命周期内开始/结束。
 - 偶尔一次输入为 `light`，智能模式直接允许前台；持续输入为 `active`。
 - 场景需要佐证：全屏 + 游戏进程、会议标题、播放器等；进程名单独不判高干扰。
 - Agent 自己的模拟输入通过空闲基线与掩码区分；不支持时按 `unknown` 保守处理。
@@ -111,8 +136,8 @@ Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
 
 ## 11. 测试
 
-- `node --test --test-force-exit test/`：77 项（76 通过 + 1 项 semver 范围检查在本机跳过）。
-- 覆盖 40 种组合、三轴独立切换、子 Agent 继承、旧配置迁移、工具风险、RPC 边界、双按钮/三按钮 UI。
+- `node --test --test-force-exit test/`：81 项（80 通过 + 1 项 semver 范围检查在本机跳过）。
+- 覆盖 40 种组合、三轴独立切换、子 Agent 继承、旧配置迁移、工具风险、RPC 边界、三按钮 UI、任务级拒绝、场景决策、预约/占用、诊断关联、Windows 探针字段与并发采样。
 - 行为验证：同一多步任务下寡言 1 条过程消息、话痨 5 条；详细结果见 [TEST-REPORT](../TEST-REPORT.md)。
 
 ## 12. 已知限制

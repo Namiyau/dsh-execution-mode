@@ -1,6 +1,6 @@
 # dsh-execution-mode — Technical Notes
 
-> Version `0.2.5`. This document covers implementation and boundaries; see the [README](../README.en.md) for the user-facing introduction.
+> Version `0.2.6`. This document covers implementation and boundaries; see the [README](../README.en.md) for the user-facing introduction.
 
 ## 1. Architecture
 
@@ -29,6 +29,24 @@ The Host imports no `@deepseek-ai/*`, so a locally linked install loads without 
 - `casual` execution and `native` autonomy return an empty section; both reporting modes return a short section (`quiet` by default).
 - So "Casual + Native" means those two axes inject nothing — not that the whole plugin adds no prompt.
 
+## 2.1 Scene-first Smart mode (v0.2.6)
+
+Smart mode asks "is now a bad time to interrupt?" before granting the foreground:
+
+| Condition | Decision |
+| --- | --- |
+| Protected scene (game/video/meeting/presentation/share/custom) | Silently deny foreground and suggest background; ask only when configured; Autopilot always silent |
+| Unknown tool risk | Deny with guidance to verify the channel or use a background alternative; no popup |
+| Detection unavailable | Deny with guidance to skip non-critical work; no popup |
+| System idle | Allow with an automatic grant |
+| Ordinary office/coding/browsing/chat | Allow; sustained input does not trigger a popup |
+| Normal activity + smartNormalPolicy=protect | Silent protection (or ask) |
+| Another session occupies the foreground | Bounded wait, then deny and suggest background |
+
+- Refusals are stored per root task in taskDenials and cover different tools, arguments and subagents; turn/end or an execution-mode switch clears them.
+- Before dispatch, the task denial, mode, occupancy and scene are checked again.
+- Scene evidence: foreground window/process/class/fullscreen/cover ratio, media playback, camera/microphone use, meeting/share titles, custom protected apps. A process name alone never creates a protected scene.
+
 ## 3. Session state and inheritance
 
 - Session entry: `{ mode, source, autonomy, autonomySource, reporting, reportingSource }`.
@@ -44,6 +62,7 @@ The Host imports no `@deepseek-ai/*`, so a locally linked install loads without 
 
 - Each session has a revision token; a subagent's token composes its parent chain.
 - A real **execution** switch bumps the revision and invalidates open confirmations, queued operations, temporary foreground permits and allowed-but-not-dispatched calls; in-flight foreground calls get a cooperative `AbortSignal`.
+- An execution-mode switch also clears task denials and pending reservations.
 - **Autonomy / reporting** switches do not bump the revision, revoke permits or cancel tools; they apply at the next prompt assembly.
 - Re-selecting the current mode does not bump; changing the default invalidates only affected sessions.
 
@@ -52,6 +71,8 @@ The Host imports no `@deepseek-ai/*`, so a locally linked install loads without 
 - Permit kinds: `auto` (Smart) and `explicit` (user-approved).
 - `auto` is revoked at `active/high` activity; `explicit` is not repeatedly revoked while the user stays active.
 - Permits bind to session, task and modeRevision; `turn/end`, `agent/error`, disposal, execution-mode switch and TTL expire them.
+- Authorization and occupancy are separate: `foregroundOccupancy` is held only from `tools/execute` to the result, while `foregroundReservations` is a 15-second pre-dispatch reservation that logs `allowed-not-dispatched` if unused.
+- Waiting for a user answer never holds the global decision mutex; a lease expiry during a running foreground action extends the permit instead of aborting it.
 - Cross-session decision mutex + per-session lease + same-session serialization.
 - `ctx.tools.guard` rejects foreground/unknown risk synchronously in force-background; it fails closed on errors.
 - `tools/pre-execute` makes the full decision and asks; `tools/execute` handles cooperative cancellation and stale checks.
@@ -84,6 +105,8 @@ Classified from real parameters and target semantics, not names alone:
 - Scenes need evidence: fullscreen + game process, meeting title, player, etc.; a process name alone is not high distraction.
 - Agent-simulated input is separated with an idle baseline and mask; otherwise handled as `unknown`.
 - While Smart sessions exist, metadata is sampled every 2–2.5s for the first decision's frequency evidence; no screenshots, keys or titles.
+- The probe also reads media-session playback, camera/microphone use, window cover ratio and monitor count; media/device queries are cached briefly and failures set `mediaSupported:false`.
+- Input tracking is per session: current-session simulated input, other-session simulated input and real user input are distinguished during the `tools/execute` lifecycle.
 
 ## 8. Local RPC
 
@@ -111,8 +134,8 @@ Classified from real parameters and target semantics, not names alone:
 
 ## 11. Tests
 
-- `node --test --test-force-exit test/`: 77 tests (76 passed + 1 semver range check skipped locally).
-- Covers 40 combinations, independent switching, subagent inheritance, migration, tool risk, RPC boundaries and the three-button UI.
+- `node --test --test-force-exit test/`: 81 tests (80 passed + 1 semver range check skipped locally).
+- Covers 40 combinations, independent switching, subagent inheritance, migration, tool risk, RPC boundaries, the three-button UI, task denials, scene decisions, reservations/occupancy, diagnostics correlation, Windows probe fields and concurrent sampling.
 - Behaviour check: the same multi-step task produced 1 progress message in Quiet and 5 in Talkative; see [TEST-REPORT](../TEST-REPORT.md).
 
 ## 12. Known limits

@@ -178,56 +178,64 @@ test('foreground mode grants automatic permission without asking', async (t) => 
 test('smart mode allows idle and light activity without questions', async (t) => {
   const env = setup(t, { defaultMode: 'smart', monitorIntervalMs: 10000 })
   const a = agent('s4')
-  let decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
+  const result = env.registrations.listeners.get('tools/result')[0]
+  const first = execFor(a, 'computer', { action: 'left_click' }, 'smart-1')
+  let decision = await pre(env.registrations)(first, allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(env.registrations.questions.length, 0)
+  result(first, { ok: true })
 
   env.setSample({ ok: true, idleMs: 10_000, process: 'Code', title: 'main.js', fullscreen: false })
-  decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
+  const second = execFor(a, 'computer', { action: 'left_click' }, 'smart-2')
+  decision = await pre(env.registrations)(second, allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(env.registrations.questions.length, 0)
+  result(second, { ok: true })
 })
 
 test('smart mode asks on a high scene and keeps an explicit grant', async (t) => {
   const env = setup(t, {
     defaultMode: 'smart',
+    smartProtectedPolicy: 'ask',
     monitorIntervalMs: 10000,
   }, { sample: GAME_SAMPLE, answers: [allowAnswer] })
   const a = agent('s5')
-  let decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
+  const result = env.registrations.listeners.get('tools/result')[0]
+  const first = execFor(a, 'computer', { action: 'left_click' }, 'scene-1')
+  let decision = await pre(env.registrations)(first, allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(env.registrations.questions.length, 1)
+  result(first, { ok: true })
   const status = await env.registrations.tools[0].execute({ action: 'status' }, execFor(a, 'execution_mode', { action: 'status' }))
   assert.equal(status.permission.kind, 'explicit')
 
-  // Still active/high: an explicit user grant is not revoked.
-  decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
+  // Still in the protected scene: an explicit user grant is not revoked.
+  const second = execFor(a, 'computer', { action: 'left_click' }, 'scene-2')
+  decision = await pre(env.registrations)(second, allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(env.registrations.questions.length, 1)
+  result(second, { ok: true })
 })
 
-test('smart mode revokes an automatic grant when sustained activity appears', async (t) => {
+test('smart mode silently protects a protected scene without a popup', async (t) => {
   const env = setup(t, {
     defaultMode: 'smart',
     monitorIntervalMs: 10000,
   }, { answers: [backgroundAnswer] })
   const a = agent('s6')
-  let decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
+  const result = env.registrations.listeners.get('tools/result')[0]
+  const first = execFor(a, 'computer', { action: 'left_click' }, 'scene-a')
+  let decision = await pre(env.registrations)(first, allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(env.registrations.questions.length, 0)
+  result(first, { ok: true })
   env.setSample(GAME_SAMPLE)
-  decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }), allowNext)
+  const second = execFor(a, 'computer', { action: 'left_click' }, 'scene-b')
+  decision = await pre(env.registrations)(second, allowNext)
   assert.equal(decision.kind, 'deny')
-  assert.equal(env.registrations.questions.length, 1)
-  assert.match(decision.reason, /继续后台|后台/)
-})
-
-test('smart mode asks for an unknown-risk GUI call even when idle', async (t) => {
-  const env = setup(t, { defaultMode: 'smart', monitorIntervalMs: 10000 }, { answers: [allowAnswer] })
-  const a = agent('s7')
-  const decision = await pre(env.registrations)(execFor(a, 'mcp__unknown__act', { x: 1, y: 2 }), allowNext)
-  assert.deepEqual(decision, { kind: 'allow' })
-  assert.equal(env.registrations.questions.length, 1)
+  assert.equal(env.registrations.questions.length, 0)
+  assert.match(decision.reason, /受保护场景/)
+  assert.equal(decision.info.detail, 'protected-scene:game')
 })
 
 test('parent mode changes propagate live to inherited children', async (t) => {
@@ -296,6 +304,7 @@ test('an automatic Smart call is cooperatively abortable when the user becomes a
   const dispatchExec = { ...call, signal: original.signal }
   let release
   const running = execute(dispatchExec, () => new Promise((resolve) => { release = resolve }))
+  await new Promise((resolve) => setTimeout(resolve, 20))
   assert.notEqual(dispatchExec.signal, original.signal, 'wrapper installs a cancellable signal')
   assert.equal(dispatchExec.signal.aborted, false)
 
@@ -377,6 +386,7 @@ test('modeRevision invalidates an open confirmation and prevents an old grant', 
   const sessions = { get: (id) => (id === 'stale' ? session : undefined), list: () => [session] }
   const env = setup(t, {
     defaultMode: 'smart',
+    smartProtectedPolicy: 'ask',
     monitorIntervalMs: 10000,
   }, {
     sample: GAME_SAMPLE,
@@ -512,6 +522,7 @@ test('a parent mode change invalidates a child confirmation', async (t) => {
   }
   const env = setup(t, {
     defaultMode: 'smart',
+    smartProtectedPolicy: 'ask',
     monitorIntervalMs: 10000,
   }, {
     sample: GAME_SAMPLE,
@@ -752,6 +763,144 @@ test('rpc rejects cross-site origins and writes to unknown sessions', async (t) 
   const unknown = await callRoute(env.route, 'set-mode', { sessionId: 'not-live', mode: 'smart' })
   assert.equal(unknown.result.ok, false)
   assert.equal(unknown.result.error.code, 'unknown-session')
+})
+
+test('a task denial blocks every later foreground tool without a second popup', async (t) => {
+  const parent = { id: 'deny-parent', header: { delegationDepth: 0 } }
+  const child = { id: 'deny-child', header: { parentSession: 'deny-parent', delegationDepth: 1 } }
+  const sessions = {
+    get: (id) => (id === 'deny-parent' ? parent : id === 'deny-child' ? child : undefined),
+    list: () => [parent, child],
+  }
+  const env = setup(t, { defaultMode: 'background-first' }, { sessions, answers: [backgroundAnswer, allowAnswer] })
+  env.registrations.listeners.get('agent/created')[0]({ agent: { session: child } })
+  const a = { session: parent }
+  const first = execFor(a, 'computer', { action: 'left_click' }, 'deny-1')
+  let decision = await pre(env.registrations)(first, allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(env.registrations.questions.length, 1)
+  assert.match(decision.reason, /继续后台/)
+
+  // A different tool and different parameters cannot bypass the decision.
+  decision = await pre(env.registrations)(execFor(a, 'windows', { action: 'focus' }, 'deny-2'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(env.registrations.questions.length, 1)
+  assert.equal(decision.info.detail, 'task-denied')
+
+  // A subagent shares the root task denial and cannot re-ask.
+  decision = await pre(env.registrations)(execFor({ session: child }, 'computer', { action: 'left_click' }, 'deny-child-1'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(env.registrations.questions.length, 1)
+  assert.equal(decision.info.detail, 'task-denied')
+
+  // Task end clears it; a fresh task may ask again.
+  env.registrations.listeners.get('session/event')[0](parent, { type: 'turn/end' })
+  decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }, 'deny-3'), allowNext)
+  assert.equal(decision.kind, 'allow')
+  assert.equal(env.registrations.questions.length, 2)
+})
+
+test('an allowed call that is never dispatched releases its reservation at task end', async (t) => {
+  const env = setup(t, { defaultMode: 'foreground', mutexWaitMs: 100 })
+  const a = agent('reserve-a')
+  const b = agent('reserve-b')
+  const call = execFor(a, 'computer', { action: 'left_click' }, 'reserve-1')
+  assert.deepEqual(await pre(env.registrations)(call, allowNext), { kind: 'allow' })
+  // The reservation blocks another session while the call is pending...
+  let decision = await pre(env.registrations)(execFor(b, 'computer', { action: 'left_click' }, 'reserve-2'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  // ...but it is not a permanent resource lock: task end releases it.
+  env.registrations.listeners.get('session/event')[0](a.session, { type: 'turn/end' })
+  decision = await pre(env.registrations)(execFor(b, 'computer', { action: 'left_click' }, 'reserve-3'), allowNext)
+  assert.deepEqual(decision, { kind: 'allow' })
+})
+
+test('unattended known foreground work runs directly without a popup', async (t) => {
+  const env = setup(t, { defaultMode: 'smart', monitorIntervalMs: 10000 }, { sample: { ok: true, idleMs: 120000, process: 'Code', title: 'main.js', fullscreen: false } })
+  const a = agent('idle-run')
+  const decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }, 'idle-1'), allowNext)
+  assert.deepEqual(decision, { kind: 'allow' })
+  assert.equal(env.registrations.questions.length, 0)
+})
+
+test('windowed game, media playback and a camera call are silently protected', async (t) => {
+  const samples = [
+    { ok: true, idleMs: 2000, process: 'cs2', title: 'Counter-Strike 2', fullscreen: false, coverRatio: 0.92 },
+    { ok: true, idleMs: 2000, process: 'chrome', title: 'YouTube', fullscreen: true, media: { playing: true, app: 'Chrome' } },
+    { ok: true, idleMs: 2000, process: 'teams', title: 'Weekly sync', fullscreen: false, camInUse: true, camApps: ['teams'] },
+  ]
+  for (const [index, sample] of samples.entries()) {
+    const env = setup(t, { defaultMode: 'smart', monitorIntervalMs: 10000 }, { sample })
+    const a = agent('scene-' + index)
+    const decision = await pre(env.registrations)(execFor(a, 'computer', { action: 'left_click' }, 'scene-call-' + index), allowNext)
+    assert.equal(decision.kind, 'deny', 'sample ' + index + ' is protected')
+    assert.equal(env.registrations.questions.length, 0, 'sample ' + index + ' never pops up')
+    assert.match(decision.reason, /受保护场景/)
+  }
+})
+
+test('detection failure and unknown risk skip without repeated popups', async (t) => {
+  const failed = setup(t, { defaultMode: 'smart', monitorIntervalMs: 10000 }, { sample: { ok: false, error: 'probe down' } })
+  let decision = await pre(failed.registrations)(execFor(agent('detect-a'), 'computer', { action: 'left_click' }, 'detect-1'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(failed.registrations.questions.length, 0)
+  assert.match(decision.reason, /检测失败/)
+  decision = await pre(failed.registrations)(execFor(agent('detect-a'), 'windows', { action: 'focus' }, 'detect-2'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(failed.registrations.questions.length, 0)
+
+  const unknown = setup(t, { defaultMode: 'smart', monitorIntervalMs: 10000 })
+  decision = await pre(unknown.registrations)(execFor(agent('unknown-a'), 'mcp__unknown__act', { x: 1, y: 2 }, 'unknown-1'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  decision = await pre(unknown.registrations)(execFor(agent('unknown-a'), 'mcp__unknown__other', { windowTitle: 'x' }, 'unknown-2'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(unknown.registrations.questions.length, 0)
+})
+
+test('foreground request shows reason, tool, alternative and permit scope', async (t) => {
+  const env = setup(t, { defaultMode: 'background-first' }, { answers: [backgroundAnswer] })
+  const a = agent('dialog-a')
+  const args = {
+    action: 'request_foreground',
+    operation: '点击系统打印对话框的“确定”',
+    reason: '系统打印对话框只能通过真实前台点击关闭',
+    background_alternative: '尝试过打印到文件，但驱动仍弹出前台对话框',
+    background_blocked_reason: '对话框没有可用的后台接口',
+  }
+  const result = await env.registrations.tools[0].execute(args, execFor(a, 'execution_mode', args, 'dialog-1'))
+  assert.equal(result.ok, false)
+  assert.equal(result.permission.state, 'denied')
+  assert.equal(env.registrations.questions.length, 1)
+  const text = env.registrations.questions[0].questions[0].question
+  assert.match(text, /打印对话框/)
+  assert.match(text, /尝试过打印到文件/)
+  assert.match(text, /对话框没有可用的后台接口/)
+  assert.match(text, /后台替代/)
+  assert.match(text, /许可范围/)
+  assert.match(text, /工具/)
+})
+
+test('diagnostics correlate risk, evidence, dispatch and result without titles', async (t) => {
+  const env = setup(t, { defaultMode: 'foreground' }, { sample: { ok: true, idleMs: 1000, process: 'Code', title: 'SECRET-PRIVATE-TITLE', fullscreen: false } })
+  const a = agent('diag-a')
+  const call = execFor(a, 'computer', { action: 'left_click' }, 'diag-1')
+  assert.deepEqual(await pre(env.registrations)(call, allowNext), { kind: 'allow' })
+  const execute = env.registrations.listeners.get('tools/execute')[0]
+  await execute({ ...call, signal: new AbortController().signal }, async () => ({ ok: true }))
+  env.registrations.listeners.get('tools/result')[0](call, { ok: true })
+
+  const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 50 })
+  assert.equal(diagnostics.result.ok, true)
+  const log = diagnostics.result.value.log
+  const allow = log.find((entry) => entry.decision === 'allow' && entry.call === 'diag-1')
+  assert.ok(allow, 'the allow entry carries the call id')
+  assert.equal(allow.tool, 'computer')
+  assert.equal(allow.risk, 'foreground')
+  assert.ok(allow.evidence)
+  assert.equal(allow.purpose, 'dispatch')
+  const completed = log.find((entry) => entry.decision === 'call-completed' && entry.call === 'diag-1')
+  assert.ok(completed, 'the result is correlated to the same call')
+  assert.equal(JSON.stringify(log).includes('SECRET-PRIVATE-TITLE'), false, 'window titles are never logged')
 })
 
 /* ------------------------------------------------------------------ */

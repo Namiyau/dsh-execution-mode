@@ -1,9 +1,9 @@
-# dsh-execution-mode v0.2.5 测试报告
+# dsh-execution-mode v0.2.6 测试报告
 
-日期：2026-12-05 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
-测试对象：v0.2.5 源码与打包产物。**运行中的 DSH 客户端/Host 未被关闭、退出、重启、刷新或重新加载；没有强制热更新插件。**
+日期：2026-12-06 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
+测试对象：v0.2.6 源码与打包产物。**运行中的 DSH 客户端/Host 未被关闭、退出、重启、刷新或重新加载；没有强制热更新插件。**
 
-v0.2.5 做两件事：修复潜在风险；新增独立的“汇报模式”第三轴（寡言 / 话痨）。
+v0.2.6 重点修复智能模式的实际使用问题：重复申请前台、把“用户动了鼠标”当成打扰理由、Agent 输入误判、许可与资源锁混在一起、申请原因与诊断不完整。
 
 ## 1. 可复现命令
 
@@ -18,104 +18,98 @@ UI 用例需要 React 19 + jsdom，把 `DEM_RENDER_DIR` 指向装有这两个包
 
 ## 2. 结果摘要
 
-| 项目 | 结果 |
+| 类型 | 结果 |
 | --- | --- |
-| 语法检查 | 5 个 JS 文件全部通过 |
-| 回归测试 | **77 项：76 通过 + 1 项跳过**（跳过项是 `semver` 范围检查，本机插件目录未安装 `semver`） |
-| 40 种组合 | 5 执行 × 4 自主 × 2 汇报全部组合的提示词独立性通过 |
-| 三轴独立切换 | 汇报切换不改另外两轴、不 bump revision、不撤销许可 |
-| 子 Agent 继承 | 三轴均实时继承，均不能单独切换 |
-| 旧配置迁移 | v0.2.0 会话补 `reporting: quiet`；新安装默认 随意 + 你看着办 + 寡言 |
-| 双按钮→三按钮 | 注册 4 项（执行/自主/汇报/设置），汇报按钮单击切换 |
-| 行为验证 | 同一多步任务：寡言 1 条过程消息，话痨 5 条；均 0 次提问、直接交付 |
-| 真实 DSH Schema 校验 | `assertSupportedJsonSchema` + `validateJsonSchemaValue` 通过 |
+| 源码测试 | **81 项：80 通过 + 1 项跳过**（跳过项是 `semver` 范围检查，本机插件目录未安装 `semver`） |
+| Host 决策模拟（真实 `tools/pre-execute`/`execute`/`result` 生命周期） | 35 项通过 |
+| Windows 探针实测 | 通过：窗口/进程/全屏/覆盖比例/显示器数/媒体播放/摄像头/麦克风字段，3 个并发采样正确串行 |
+| 真实 DSH 客户端验收 | **未执行**（按要求不重载 Host） |
+| 40 种模式组合 | 通过，三轴提示词仍独立 |
 | 打包解压 | 17 个文件哈希与源码一致；packaged `apply` 成功 |
-| v0.2.5 实际安装 | **未执行**（按要求不重载当前客户端） |
+| v0.2.6 实际安装 | **未执行** |
 
 ## 3. 修复项与验证
 
-### 3.1 未知 MCP 的窗口/桌面动词
+### 3.1 重复申请前台
 
-`classifyUnknownMcp` 现在检查工具名中的 `window / activate / foreground / focus / desktop / mouse / keyboard / click / type / keypress / drag / scroll / input / sendkeys`：
+- 新增按根会话保存的 `taskDenials`：
+  - “继续后台尝试” → `background`；
+  - “跳过该部分” → `skip`。
+- 后续任何前台/未知风险请求在**分类前**直接拒绝，不再采样、不再弹窗。
+- 子 Agent 通过父链解析到同一根会话，不能绕过。
+- 任务 `turn/end` 或用户切换执行方式清除。
+- 测试：
+  - 同一会话换工具、换参数仍拒绝且问题数不增加；
+  - 子 Agent 拒绝且不弹窗；
+  - `turn/end` 后新任务可以重新申请。
 
-- `mcp__unknown__activate_window`、`window_focus`、`desktop_click`（无参数）→ **unknown**，不再后台。
-- `list_windows` 这类只读前缀仍 **background**；一旦带 `windowTitle` 等桌面参数 → **unknown**。
-- 普通无界面 API（无桌面参数、无桌面动词）仍 **background**。
+### 3.2 智能模式场景优先
 
-### 3.2 UIA 回退真实前台
+| 条件 | 决策 |
+| --- | --- |
+| 受保护场景 | 默认静默拒绝并建议后台；`smartProtectedPolicy:'ask'` 才询问；Autopilot 始终静默 |
+| 工具风险 unknown | 拒绝并提示核实通道/后台替代，不弹窗 |
+| 检测失败 | 拒绝并提示跳过非关键操作，不弹窗 |
+| 系统空闲 | 直接允许（无人值守） |
+| 普通办公/编程/浏览/聊天 | 允许，持续输入不弹窗 |
+| 普通活跃 + `smartNormalPolicy:'protect'` | 静默保护（或 ask） |
+| 其他会话占用前台 | 有限等待后拒绝并建议后台 |
 
-按 wincu 0.6.6 的真实工具描述修正：
+- 测试覆盖：空闲直接执行、轻/持续活动不弹窗（policy）、窗口化游戏、媒体播放、摄像头会议静默保护、检测失败/未知风险不重复询问。
 
-| 调用 | 旧判定 | 新判定 | 原因 |
-| --- | --- | --- | --- |
-| `set_value` 桌面元素 | background | **unknown** | ValuePattern/EM_REPLACESEL 失败时会 focus-and-type |
-| `set_value` 浏览器页面元素 | background | background | 页面通道，不碰桌面 |
-| `type_text` `auto` / `clipboard` 桌面 | background | **unknown** | 非 Win32 编辑会借用窗口粘贴 |
-| `type_text` `method:'background'` | background | background | 明确后台投递 |
-| `type_text` `sendinput` | foreground | foreground | 真实键鼠 |
-| `click` `dispatch:'background'` 桌面 | background | **unknown** | 目标丢弃消息时会重试前台 |
-| `invoke` 默认 `fallbackClick:true` | unknown | unknown | 保持 |
-| `invoke` `fallbackClick:false` | background | background | 保持 |
-| `double_click` 仅 elementId | unknown | unknown | 后台投递未验证 |
+### 3.3 Windows 场景检测
 
-### 3.3 本地匿名 RPC 边界
+`scripts/activity.ps1` 新增：
 
-- loopback 之外仍 403。
-- 新增**同源 Origin 校验**：浏览器请求的 `Origin` 必须与 `Host` 一致；`http://evil.example` → 403，`http://127.0.0.1:<port>` → 200。无 Origin 的非浏览器客户端（curl/测试）在 loopback 上允许。
-- `set-mode` / `set-autonomy` / `set-reporting` 只接受**仍然存活**的会话；未知会话 → `unknown-session`；sessionId 长度上限 200。
-- 设置写入仍只接受已知字段，由 `normalizeSettings` 收敛。
+- `coverRatio`、`monitorCount`；
+- `media`（Windows 媒体会话播放状态与应用）与 `mediaSupported`；
+- `micInUse`/`camInUse` 及短应用名列表（CapabilityAccessManager 注册表）；
+- 媒体/设备查询 5s/3s 缓存，失败明确标记。
 
-### 3.4 旧 RPC 响应覆盖新状态
+判定规则：
 
-客户端 `useExecutionState` 增加请求序号：只有最新一次 `state` 响应可以写入 UI；慢响应、切换会话前发出的响应会被丢弃。切会话时序号递增并清空旧状态。
+- 游戏：已知游戏进程 + 全屏或窗口覆盖 ≥55%，或全屏 + 游戏标题；Steam 单独不算。
+- 视频：媒体会话 Playing + 浏览器/播放器在前台或全屏/视频标题；后台放音乐不算。
+- 会议：会议应用 + 摄像头/麦克风/会议标题/全屏；Teams 单独不算。
+- 共享：会议应用 + 共享标题。
+- 演示：演示程序 + 全屏/幻灯片窗口类。
+- 自定义保护应用：进程命中即保护。
+- 仅全屏、无法归类：标记 `fullscreen`，不当作保护场景，也不谎称识别成功。
 
-### 3.5 兼容性、持久化与资源
+真实探针测试断言了字段范围与并发采样，未断言具体当前窗口内容。
 
-- `settingsVersion` 4；v0.2.0 会话补 `reporting: quiet`，不改变执行/自主状态。
-- 未新增定时器、轮询或额外 Agent；汇报模式只增加一个 Prompt Section。
-- 原有执行方式、工具路由、活动检测、前台许可、Guard、modeRevision 全部保留。
+### 3.4 Agent 输入识别
 
-## 4. 汇报模式用例
+- `createInputTracker()` 改为按会话保存 burst；`effectiveIdle()` 返回 `os` / `agent-masked` / `agent-other-masked` / `os-user`。
+- 其他会话的模拟输入不会被当作当前用户活跃；真实用户输入会重置 burst。
+- 在 `tools/execute` 开始时标记、结束时 `endAgentInput`，不再只在授予许可时标记。
+- 测试：当前会话/其他会话/真实用户输入三种来源；burst 过期与 reset。
 
-`test/policy.test.mjs`：
+### 3.5 许可与资源互斥
 
-- 40 种组合：执行提示词只含执行段、自主提示词只含自主段、汇报提示词只含汇报段；`casual + native` 执行/自主为空，汇报仍按 quiet/talkative 注入。
-- 寡言：减少非必要文字、不逐条解释工具调用、重要风险/最终交付仍说明、不得掩盖风险。
-- 话痨：开始说明目标、重要阶段主动汇报、汇报后继续、不重复、不机械播报、不把内部思考当进度、不增加无意义询问。
+- 授权（lease）与占用（occupancy）分离；只有实际派发期间持有资源锁。
+- 派发前 15 秒预约；未派发自动释放并记录 `allowed-not-dispatched`。
+- 等待用户回答不持有全局决策互斥锁；其他会话占用时在锁外有限等待。
+- 许可到期时若动作正在执行则续期，不再中止。
+- 派发前重新检查任务拒绝、modeRevision、占用和最新场景。
+- 测试：未派发预约在 turn/end 释放、同会话串行、跨会话互斥、模式切换中止在途调用、取消/异常清理。
 
-`test/harness.test.mjs`：
+### 3.6 前台申请原因与诊断
 
-- 汇报切换：先取得前台许可；`set-reporting` 后 revision 不变、许可仍 granted、执行/自主不变。
-- 子 Agent 继承：父切 talkative，子立即 talkative 且段落含“话痨”；子 `set-reporting` 返回 `subagent-inherits`。
-- RPC：跨站 Origin 403；同源 200；未知会话 `unknown-session`。
+- 弹窗包含任务、原因、工具、确定/风险、后台替代、无法后台原因、当前前台/场景/依据、许可范围。
+- `request_foreground` 新增 `operation`、`background_alternative`、`background_blocked_reason`；缺少具体原因时返回 `missing-reason`，不弹窗。
+- 诊断日志关联 callId：风险/证据、活动/场景、许可/拒绝/派发阻断、执行结果；不记录窗口标题。
+- 测试：弹窗文本包含原因/替代/范围；诊断可按 callId 找到 allow 与 call-completed，且日志不含样本标题。
 
-`test/client-*.test.mjs`：
+## 4. 未验证与限制
 
-- 注册 4 项：执行 40、自主 41、汇报 42、设置。
-- 汇报按钮单击：`data-reporting` quiet → talkative，`aria-pressed` 同步，执行/自主不变。
-- 执行按钮 pending→effective、自主按钮独立切换保持。
+- **未在真实运行中的 Host 上加载 v0.2.6**：所有 Host 行为是模拟 ctx + 真实工具生命周期钩子；Windows 探针是真实运行。
+- 真实 DSH 客户端中的弹窗排版、诊断界面和设置页未实机验收。
+- 摄像头/麦克风占用来自注册表最近使用时间，可能滞后；媒体会话依赖 Windows 10 1809+，失败时标记不支持。
+- 屏幕共享主要靠会议应用 + 标题证据，不能保证识别所有共享方式。
+- 不响应 `AbortSignal` 的工具仍无法强制终止；插件只能中止信号、停止后续派发并释放许可。
+- 多显示器仅使用前台窗口所在显示器的覆盖比例与显示器数量，不做跨屏内容分析。
 
-## 5. 真实汇报效果对比
+## 5. 敏感信息
 
-同一多步任务（TDD 修复 + ZIP 打包 + 校验），分别以寡言/话痨策略运行真实子 Agent：
-
-| 指标 | 寡言 | 话痨 |
-| --- | --- | --- |
-| 可见过程消息 | **1 条**（最终交付） | **5 条**（目标、环境/失败、修复/测试、ZIP、最终） |
-| messages.log 大小 | 650 B | 1777 B |
-| 提问次数 | 0 | 0 |
-| 额外文档/计划/工具 | 无 | 无 |
-| 任务结果 | 测试通过、ZIP 2 条目 | 测试通过、ZIP 2 条目 |
-
-说明：子 Agent 场景下的“可见消息”是它对父会话的输出，不是真实桌面用户的 UI 气泡；行为差异（1 vs 5 条、内容结构）是真实产生的，但最终 UI 呈现未在重载后的 Host 上实机验证。
-
-## 6. 未验证与限制
-
-- **未在真实运行中的 Host 上加载 v0.2.5**：按要求不重载；验证为源码级、模拟 ctx、React/jsdom、打包级。
-- 汇报行为的“用户可见中途消息”依赖模型在工具调用之间输出助手消息；DSH 是否在特定 UI 中折叠/流式显示由 DSH 决定，插件不拦截工具日志或伪造消息。
-- 历史会话可能保留旧提示词；新段落下一次组装生效。
-- 不响应 `AbortSignal` 的工具、任意系统脚本等边界与 v0.2.0 相同。
-
-## 7. 敏感信息
-
-诊断日志只记录：会话短 ID、工具名、证据标签、活动等级/场景、决策。**不记录**窗口标题、命令全文、键入内容、网页内容或凭据。
+诊断日志只记录：会话短 ID、callId、工具名、证据标签、活动等级/场景、决策。**不记录**窗口标题、命令全文、键入内容、网页内容、摄像头/麦克风内容或凭据。

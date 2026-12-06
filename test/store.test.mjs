@@ -56,7 +56,7 @@ test('store migrates v0.1.2 string sessions and the 60s default', () => {
   }), 'utf8')
   const store = createStore({})
   assert.equal(store.settings.idleThresholdSec, 15)
-  assert.equal(store.settings.settingsVersion, 4)
+  assert.equal(store.settings.settingsVersion, 5)
   assert.equal(store.settings.defaultAutonomy, 'your-call')
   assert.equal(store.settings.defaultReporting, 'quiet')
   assert.equal(store.sessionReporting('old'), 'quiet')
