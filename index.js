@@ -166,6 +166,7 @@ export function apply(ctx, config = {}) {
 
   /** A reservation or an actual dispatch from another session blocks the foreground. */
   function occupiedByOther(sessionId) {
+    if (!settings().singleForegroundLease) return null
     for (const [id, occupancy] of foregroundOccupancy) {
       if (id !== sessionId) return occupancy
     }
@@ -195,7 +196,9 @@ export function apply(ctx, config = {}) {
   }
 
   function beginOccupancy(exec, pending) {
-    foregroundReservations.delete(exec.callId)
+    // Clear the reservation timer before taking the real resource lock; an
+    // un-cleared timer would log a false allowed-not-dispatched later.
+    releaseReservation(exec.callId, 'dispatched')
     foregroundOccupancy.set(pending.sessionId, { callId: exec.callId, since: Date.now() })
   }
 
