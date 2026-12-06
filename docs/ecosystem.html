@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-execution-mode ecosystem</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:1400px;height:980px;overflow:hidden}
+  body{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei","Yu Gothic UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  body.dark{--bg:#0b0e14;--panel:#111722;--panel2:#0e141d;--line:#26303f;--line2:#1b2431;--text:#eef2f8;--muted:#8b9ab2;--faint:#65738a;--accent:#6f8cff;--green:#45d6a7;--amber:#f5a623;--shadow:0 24px 60px rgba(0,0,0,.45)}
+  body.light{--bg:#ffffff;--panel:#f6f8fa;--panel2:#ffffff;--line:#d0d7de;--line2:#e6eaef;--text:#1f2328;--muted:#57606a;--faint:#8c959f;--accent:#0969da;--green:#1a7f37;--amber:#9a6700;--shadow:0 18px 44px rgba(31,35,40,.10)}
+  .canvas{position:relative;width:1400px;height:980px;background:var(--bg);color:var(--text);overflow:hidden}
+  .dot{position:absolute;inset:0;background-image:radial-gradient(var(--line2) 1px,transparent 1px);background-size:28px 28px;opacity:.55;mask-image:radial-gradient(circle at 50% 20%,#000 0%,transparent 78%)}
+  .top{position:absolute;top:38px;left:50%;transform:translateX(-50%);width:620px;height:86px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;gap:18px}
+  .top .mark{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--accent)}
+  .top .mark svg{width:22px;height:22px}
+  .top .name{font-size:24px;font-weight:700;letter-spacing:-.01em}
+  .top .sub{font-size:13px;color:var(--muted);margin-top:3px}
+  .line-v{position:absolute;left:50%;width:1px;background:var(--line);transform:translateX(-.5px)}
+  .line-h{position:absolute;height:1px;background:var(--line)}
+  .label{position:absolute;font-size:12px;color:var(--faint);background:var(--bg);padding:2px 8px;border:1px solid var(--line2);border-radius:999px;white-space:nowrap}
+  .middle{position:absolute;top:196px;left:50%;transform:translateX(-50%);width:960px;min-height:184px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,var(--panel),var(--panel2));box-shadow:var(--shadow);padding:20px 24px}
+  .middle-head{display:flex;align-items:center;gap:12px}
+  .middle-head .mark{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--green)}
+  .middle-head .mark svg{width:20px;height:20px}
+  .middle-title{font-size:21px;font-weight:700}
+  .middle-sub{margin-left:auto;font-size:12px;color:var(--muted)}
+  .axes{display:flex;gap:12px;margin-top:16px}
+  .axis{flex:1;border:1px solid var(--line2);border-radius:10px;background:var(--bg);padding:11px 13px}
+  .axis .k{font-size:11px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase}
+  .axis .v{font-size:16px;font-weight:650;margin-top:5px}
+  .axis .d{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5}
+  .axis .n{float:right;font-size:11px;color:var(--accent);border:1px solid var(--line);border-radius:999px;padding:2px 7px;margin-top:-2px}
+  .cols{position:absolute;top:430px;left:50%;transform:translateX(-50%);width:1300px;display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+  .col{border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:var(--shadow);padding:16px 16px 14px;min-height:410px}
+  .col-head{display:flex;align-items:center;gap:9px;padding-bottom:12px;border-bottom:1px solid var(--line2)}
+  .col-head .ico{width:30px;height:30px;border-radius:8px;border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;color:var(--accent)}
+  .col-head .ico svg{width:17px;height:17px}
+  .col-title{font-size:16px;font-weight:700}
+  .col-sub{font-size:11px;color:var(--faint);margin-top:2px}
+  .proj{margin-top:12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);padding:10px 11px}
+  .proj .pname{font-size:14px;font-weight:650}
+  .proj .pdesc{font-size:11.5px;line-height:1.5;color:var(--muted);margin-top:4px}
+  .tag{display:inline-block;margin-top:7px;font-size:10px;color:var(--faint);border:1px solid var(--line2);border-radius:5px;padding:1px 6px}
+  .note{margin-top:12px;border:1px dashed var(--line);border-radius:10px;padding:10px 11px;font-size:11.5px;line-height:1.6;color:var(--muted)}
+  .foot{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);width:1200px;display:flex;align-items:center;justify-content:center;gap:14px;font-size:13px;color:var(--muted);text-align:center}
+  .foot b{color:var(--text);font-weight:650}
+  .kao{color:var(--accent);font-family:Consolas,monospace;font-size:13px}
+</style>
+</head>
+<body class="dark">
+  <div class="canvas">
+    <div class="dot"></div>
+
+    <div class="top">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></div>
+      <div><div class="name">DeepSeek Harness</div><div class="sub">Everything is a Plugin</div></div>
+    </div>
+
+    <div class="line-v" style="top:124px;height:46px"></div>
+    <div class="label" style="top:136px;left:calc(50% + 16px)">插件生态</div>
+    <div class="line-v" style="top:170px;height:26px"></div>
+
+    <div class="middle">
+      <div class="middle-head">
+        <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h13"/><circle cx="18" cy="12" r="2"/><circle cx="19" cy="17" r="2"/></svg></div>
+        <div><div class="middle-title">dsh-execution-mode</div><div class="sub" style="font-size:12px;color:var(--muted);margin-top:2px">轻量执行策略层 · 只做策略，不抢活</div></div>
+        <div class="middle-sub">协作，而不是替代</div>
+      </div>
+      <div class="axes">
+        <div class="axis"><span class="n">5</span><div class="k">EXECUTION</div><div class="v">执行方式</div><div class="d">在哪干：随意 / 智能 / 前台 / 后台优先 / 强制后台</div></div>
+        <div class="axis"><span class="n">4</span><div class="k">AUTONOMY</div><div class="v">自主模式</div><div class="d">多主动：原生 / 商量着来 / 你看着办 / 我是智障</div></div>
+        <div class="axis"><span class="n">2</span><div class="k">REPORTING</div><div class="v">汇报模式</div><div class="d">说多少：寡言 / 话痨</div></div>
+      </div>
+    </div>
+
+    <div class="line-v" style="top:380px;height:24px"></div>
+    <div class="line-h" style="top:404px;left:50px;width:1300px"></div>
+    <div class="line-v" style="top:404px;height:26px;left:206px"></div>
+    <div class="line-v" style="top:404px;height:26px;left:537px"></div>
+    <div class="line-v" style="top:404px;height:26px;left:868px"></div>
+    <div class="line-v" style="top:404px;height:26px;left:1199px"></div>
+    <div class="label" style="top:392px;left:calc(50% + 14px)">路由提示 · 风险分类 · 策略控制</div>
+
+    <div class="cols">
+      <div class="col">
+        <div class="col-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.4 3.8 5.2 3.8 8S14.5 17.6 12 20c-2.5-2.4-3.8-5.2-3.8-8S9.5 6.4 12 4z"/></svg></div><div><div class="col-title">浏览器与页面</div><div class="col-sub">BROWSER / PAGE</div></div></div>
+        <div class="proj"><div class="pname">Playwright MCP</div><div class="pdesc">结构化可访问性树，MCP 浏览器自动化</div><span class="tag">页面后台</span></div>
+        <div class="proj"><div class="pname">DoYourWeb</div><div class="pdesc">接管已登录的 Chrome / Edge 标签页</div><span class="tag">页面后台</span></div>
+        <div class="note">页面通道不等于桌面鼠标键盘；页面坐标、元素 ID 与新建后台标签页按后台处理。</div>
+      </div>
+      <div class="col">
+        <div class="col-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="5"/><path d="M12 6.5v5"/></svg></div><div><div class="col-title">电脑操控</div><div class="col-sub">DESKTOP / UIA</div></div></div>
+        <div class="proj"><div class="pname">Yu-tao-Li Computer Use</div><div class="pdesc">UIA、隐藏桌面、浏览器通道与虚拟机</div><span class="tag">通道级分类</span></div>
+        <div class="proj"><div class="pname">Copylee Computer Use</div><div class="pdesc">后台桌面、四档模式与屏幕圈画协作</div><span class="tag">参数级分类</span></div>
+        <div class="note">明确后台的 UIA / PostMessage 不弹窗；可能内部回退前台的调用仍受执行模式检查。</div>
+      </div>
+      <div class="col">
+        <div class="col-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v5l-4.5 9a2.5 2.5 0 002.2 3.6h8.6a2.5 2.5 0 002.2-3.6L14 8V3"/><path d="M7.5 15h9"/></svg></div><div><div class="col-title">测试与自动化</div><div class="col-sub">TEST / AUTOMATION</div></div></div>
+        <div class="proj"><div class="pname">Playwright</div><div class="pdesc">跨 Chromium / Firefox / WebKit 的测试</div><span class="tag">脚本风险分类</span></div>
+        <div class="proj"><div class="pname">Puppeteer</div><div class="pdesc">Chrome / Firefox 的自动化与截图</div><span class="tag">脚本风险分类</span></div>
+        <div class="note">默认 headless 视为后台；显式 headed / 可见 GUI 视为前台。Execution Mode 只判断副作用，不替代测试框架。</div>
+      </div>
+      <div class="col">
+        <div class="col-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v10H9l-5 4V5z"/><path d="M8 9h8M8 12h5"/></svg></div><div><div class="col-title">共同调试</div><div class="col-sub">SHARED / VISUAL</div></div></div>
+        <div class="proj"><div class="pname">Native Shared Browser</div><div class="pdesc">右侧栏同一个实时页面，用户与 Agent 一起操作</div><span class="tag">页面后台</span></div>
+        <div class="proj"><div class="pname">DoYourWeb 标注</div><div class="pdesc">在现有页面上圈选、批注，再交给 Agent</div><span class="tag">协作场景</span></div>
+        <div class="note">Copylee 的屏幕圈画同样属于协作场景；Execution Mode 只保证它不在你忙的时候抢前台。</div>
+      </div>
+    </div>
+
+    <div class="foot"><span>工具负责执行，<b>Execution Mode</b> 负责策略；全部可选，不绕过各自原生授权。</span><span class="kao">(｡･ω･｡)ﾉ</span></div>
+  </div>
+<script>
+  const theme = new URLSearchParams(location.search).get('theme') || 'dark'
+  document.body.className = theme === 'light' ? 'light' : 'dark'
+</script>
+</body>
+</html>

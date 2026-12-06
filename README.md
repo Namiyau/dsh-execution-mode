@@ -102,15 +102,48 @@
 - 子 Agent 实时继承三个维度，不能自己放宽。
 - 执行方式选“随意”、自主模式选“原生”时，这两个维度不注入提示词；**汇报模式仍会加一小段汇报约束**（默认寡言）。
 
-## 和 Yu-tao-Li 电脑操控插件一起用
+## 🧩 好工具，当然要一起用！
 
-Yu-tao-Li 的 `dsh-computer-use-win` 负责实际操控，Execution Mode 只决定“要不要打扰你”。v0.2.7 按它的真实通道分类：
+> 专业的事交给专业的工具，我只负责让它们别打扰你。
 
-- `dispatch:"background"` 的点击/双击、单字符按键、`method:"background"` 输入、`fallbackType:false`、`fallbackClick:false`、`invoke` 的展开/折叠/滚动到视图：明确后台，不弹窗。
-- 浏览器页面（`t...:57`、`t...:address`、`new-tab`、`b...:library-*`）：页面内操作，不占桌面鼠标键盘。
-- 隐藏桌面（`desktop:"background"`）和 Hyper-V 等已隔离虚拟机：按后台处理，不碰本机前台。
-- 默认元素点击、元素滚动、`type_text auto`、默认 `invoke`/`set_value`、未指定 desktop 的 `launch_app`：可能内部回退前台，仍会按当前执行模式检查；`fast` 工作方式下 Yu-tao-Li 会主动激活窗口，也按前台处理。
-- 不修改 Yu-tao-Li 的设置、浏览器连接、文件上传或它自己的安全授权。
+`dsh-execution-mode` 不是新的浏览器引擎，也不是电脑操控工具。它是 DSH 上的一层**轻量执行策略**：工具负责执行，它负责判断“这次操作该不该占用你的前台、要不要先问你、过程中说多少”。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/ecosystem-dark.png">
+    <img src="docs/ecosystem-light.png" alt="工具生态架构图：DeepSeek Harness、Execution Mode 三轴，以及浏览器、电脑操控、测试和共同调试工具" width="100%">
+  </picture>
+</p>
+
+### 各司其职
+
+| 工具 | 它擅长 | 和 Execution Mode 的关系 |
+| --- | --- | --- |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | 插件化 Agent 宿主，Everything is a Plugin | 运行平台；三轴策略注入它的提示词与工具生命周期 |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp) | 用结构化可访问性树操作页面 | 页面通道默认后台；`evaluate` 的 focus/fullscreen 与 `run_code_unsafe` 代码按风险分类 |
+| [Playwright](https://github.com/microsoft/playwright) | Chromium / Firefox / WebKit 的测试与自动化 | 脚本风险分类：默认 headless 后台，显式 headed 前台 |
+| [Puppeteer](https://github.com/puppeteer/puppeteer) | Chrome / Firefox 的自动化与截图 | 同上，按脚本实际启动参数判断 |
+| [DoYourWeb](https://github.com/SheepofSheep/dsh-doyourweb) | 接管已登录的 Chrome / Edge 标签页，支持页面标注 | `browser_*` 页面操作按后台；`app_*` 不归属、按参数判断 |
+| [Yu-tao-Li Computer Use](https://github.com/Yu-tao-Li/dsh-computer-use-win) | Windows UIA、隐藏桌面、浏览器通道与虚拟机 | v0.2.7 通道级分类：严格后台 / 可能回退 / 明确前台 |
+| [Copylee Computer Use](https://github.com/copylee711/dsh-computer-use) | 后台桌面、四档工作模式、屏幕圈画协作 | `computer` / `computer_batch` 参数级分类；`app_*` 按语义判断 |
+| [Native Shared Browser](https://github.com/Ruak/dsh-native-shared-browser) | 右侧栏同一个实时页面，用户与 Agent 一起操作 | 页面内操作按后台；不替代它的共享会话授权 |
+
+### 兼容性，说清楚
+
+| 层面 | 状态 |
+| --- | --- |
+| 工具风险分类 | 上述工具均已实现；Yu-tao-Li 按 v0.6.6 / v0.6.7 实际通道细分 |
+| 提示词工具选择建议 | 已写入执行模式提示词（按任务适用性、连接状态、实际权限） |
+| 源码 / 模拟测试 | 91 项回归测试（90 通过 + 1 跳过）；Yu-tao-Li 另有 0.6.6 / 0.6.7 兼容用例 |
+| Windows 实机验证 | DSH 本身在运行；Yu-tao-Li 已只读核实版本与 Schema；本轮未执行真实 UIA / PostMessage 联调 |
+
+- 所有工具都是**可选**的，不是依赖；不装任何一个，插件也能正常工作。
+- Execution Mode 不绕过各工具的原生授权：浏览器连接、文件上传、页面登录、Copylee 的圈画确认、Yu-tao-Li 的页面 / 文件授权仍由它们自己负责。
+- 不是官方合作或原生集成，只是社区工具之间的策略协作。
+
+### 谢谢你们
+
+感谢 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)、[Playwright](https://github.com/microsoft/playwright)、[Puppeteer](https://github.com/puppeteer/puppeteer)、[Playwright MCP](https://github.com/microsoft/playwright-mcp)、[DoYourWeb](https://github.com/SheepofSheep/dsh-doyourweb)、[Yu-tao-Li](https://github.com/Yu-tao-Li/dsh-computer-use-win)、[Copylee](https://github.com/copylee711/dsh-computer-use) 和 [Native Shared Browser](https://github.com/Ruak/dsh-native-shared-browser) 的作者与贡献者。没有你们，我这个插件也就只能管管空气了。 (｡･ω･｡)ﾉ
 
 ## 用起来
 

@@ -102,15 +102,48 @@
 - サブエージェントは 3 軸すべてをリアルタイム継承し、勝手に緩められません。
 - 実行方式「カジュアル」＋自律モード「ネイティブ」では、この 2 軸はプロンプトを注入しません。**報告モードは短い段落を注入します**（既定は寡黙）。
 
-## Yu-tao-Li のコンピューター操作プラグインと併用する
+## 🧩 いい道具は、一緒に使う。
 
-実際の操作は Yu-tao-Li の `dsh-computer-use-win` が担当し、Execution Mode は「邪魔してよいか」だけを決めます。v0.2.7 は実際の経路で分類します：
+> 専門の仕事は専門の道具に。私は邪魔しないことだけを担当します。
 
-- `dispatch:"background"` のクリック/ダブルクリック、1 文字キー、`method:"background"` の入力、`fallbackType:false`、`fallbackClick:false`、`invoke` の展開/折りたたみ/スクロール表示：明確な背面、ポップアップなし。
-- ブラウザページ（`t...:57`、`t...:address`、`new-tab`、`b...:library-*`）：ページ内操作で、デスクトップのマウス/キーボードを取りません。
-- 隠しデスクトップ（`desktop:"background"`）と Hyper-V などの隔離 VM：背面として扱い、このデスクトップに触れません。
-- 既定の要素クリック、要素スクロール、`type_text auto`、既定の `invoke`/`set_value`、desktop 未指定の `launch_app`：内部で前面に回帰する可能性があり、現在の実行モードで検査します。`fast` では Yu-tao-Li 自身がウィンドウを激活するため、これらも前面として扱います。
-- Yu-tao-Li の設定、ブラウザ接続、ファイルアップロード、独自の承認は変更しません。
+`dsh-execution-mode` は新しいブラウザエンジンでも、コンピューター操作ツールでもありません。DSH 上の**軽量な実行ポリシー層**です。実行は道具に任せ、このプラグインは「前面を使ってよいか」「先に聞くか」「途中でどれだけ話すか」だけを決めます。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/ecosystem-dark.png">
+    <img src="docs/ecosystem-light.png" alt="ツールエコシステム：DeepSeek Harness、Execution Mode の 3 軸、ブラウザ・コンピューター操作・テスト・共同デバッグの道具" width="100%">
+  </picture>
+</p>
+
+### それぞれの仕事
+
+| 道具 | 得意なこと | Execution Mode との関係 |
+| --- | --- | --- |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | プラグイン型エージェントホスト。Everything is a Plugin | 実行基盤。3 軸のポリシーをプロンプトとツールライフサイクルに渡す |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp) | 構造化されたアクセシビリティツリーでページを操作 | ページ経路は背面。`evaluate` の focus/fullscreen と `run_code_unsafe` のコードはリスク分類 |
+| [Playwright](https://github.com/microsoft/playwright) | Chromium / Firefox / WebKit のテストと自動化 | スクリプトのリスク分類：既定 headless は背面、明示 headed は前面 |
+| [Puppeteer](https://github.com/puppeteer/puppeteer) | Chrome / Firefox の自動化とスクリーンショット | 同じく、実際の起動引数で判断 |
+| [DoYourWeb](https://github.com/SheepofSheep/dsh-doyourweb) | ログイン済みの Chrome / Edge タブを参照・操作。注釈も | `browser_*` は背面。`app_*` は帰属させず引数で判断 |
+| [Yu-tao-Li Computer Use](https://github.com/Yu-tao-Li/dsh-computer-use-win) | Windows UIA、隠しデスクトップ、ブラウザ経路、VM | v0.2.7 の経路単位分類：厳密な背面 / 前面回帰の可能性 / 明確な前面 |
+| [Copylee Computer Use](https://github.com/copylee711/dsh-computer-use) | 背面デスクトップ、4 段階モード、画面への丸囲み共同作業 | `computer` / `computer_batch` は引数で分類。`app_*` は意味で判断 |
+| [Native Shared Browser](https://github.com/Ruak/dsh-native-shared-browser) | 右サイドバーの同じライブページをユーザーと Agent が共同操作 | ページ内操作は背面。共有セッションの承認はそのまま |
+
+### 互換性は、はっきりと
+
+| 層 | 状態 |
+| --- | --- |
+| ツールのリスク分類 | 上記すべて実装済み。Yu-tao-Li は実 v0.6.6 / v0.6.7 の経路で細分 |
+| プロンプト上のツール選択 | 実行プロンプトに記載（タスク適性・接続状態・実際の権限） |
+| ソース / 模擬テスト | 91 項（90 成功 + 1 スキップ）。Yu-tao-Li は 0.6.6 / 0.6.7 互換ケースも |
+| Windows 実機検証 | DSH 自体は稼働中。Yu-tao-Li はバージョン/Schema を読み取り確認。今回 UIA / PostMessage の実機実行はなし |
+
+- どの道具も**任意**で、依存ではありません。何も入れなくてもプラグインは動きます。
+- Execution Mode は各道具の承認を迂回しません。ブラウザ接続、ファイル送信、ページのログイン、Copylee の丸囲み確認、Yu-tao-Li のページ/ファイル承認は、それぞれの道具が持ちます。
+- 公式提携やネイティブ統合ではなく、コミュニティツール間のポリシー協調です。
+
+### ありがとう
+
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)、[Playwright](https://github.com/microsoft/playwright)、[Puppeteer](https://github.com/puppeteer/puppeteer)、[Playwright MCP](https://github.com/microsoft/playwright-mcp)、[DoYourWeb](https://github.com/SheepofSheep/dsh-doyourweb)、[Yu-tao-Li](https://github.com/Yu-tao-Li/dsh-computer-use-win)、[Copylee](https://github.com/copylee711/dsh-computer-use)、[Native Shared Browser](https://github.com/Ruak/dsh-native-shared-browser) の作者と貢献者に感謝します。あなたたちがいなければ、このプラグインは空気を管理するだけでした。 (｡･ω･｡)ﾉ
 
 ## 使い方
 

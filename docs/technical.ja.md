@@ -115,6 +115,23 @@ Host は `@deepseek-ai/*` を import しないため、ローカルリンクで�
 - ウィンドウ所属キャッシュや古いハンドルは信用しません。隠しデスクトップの UIA/ウィンドウメッセージは厳密な背面として動作し、実入力へ自動昇格しません。
 - 診断に channel（browser/desktop/hidden/vm/workflow）、fallback（none/possible/unknown）、wincu の work mode を記録。確認ダイアログに経路・回帰リスク・確認元を表示。
 
+### 6.2 ツールエコシステム互換マトリクス（v0.2.7）
+
+| 道具 | リスク分類（コード） | プロンプト上の経路提案 | ソース / 模擬テスト | Windows 実機検証 |
+| --- | --- | --- | --- | --- |
+| DeepSeek Harness | 基盤自体。分類対象外 | 基盤 | 稼働中 | 現在の Host が稼働中 |
+| Playwright MCP | 実装済み：ページ経路は背面。evaluate の focus/fullscreen、run_code_unsafe のコードをリスク分類 | 対応済み | 対応済み（policy ケース） | 今回は未実行 |
+| Playwright | 実装済み：既定 headless は背面、明示 headed は前面 | 対応済み | 対応済み（スクリプトケース） | 今回は未実行 |
+| Puppeteer | 実装済み：同上 | 対応済み | 対応済み（スクリプトケース） | 今回は未実行 |
+| DoYourWeb | 実装済み：browser_* は背面、browser_act は GUI 検出、app_* は安全網 | 対応済み | 対応済み（browser_* ケース） | 今回は未実行 |
+| Yu-tao-Li Computer Use | 実装済み：v0.2.7 経路単位（厳密背面 / 前面回帰の可能性 / 明確な前面） | 対応済み | 対応済み（0.6.6/0.6.7 ケース + 実 catalog） | バージョン/Schema の読み取り確認のみ。UIA/PostMessage は未実行 |
+| Copylee Computer Use | 実装済み：computer / computer_batch は引数、app_* は意味で分類 | 対応済み | 対応済み（Copylee ケース） | 今回は未実行 |
+| Native Shared Browser | 実装済み：browser-lane のページは背面 | 対応済み | 対応済み（browser-lane ケース） | 今回は未実行 |
+
+- リスク分類はコード上の制約です。プロンプトは道具選択の提案であり、使用を保証しません。
+- どの道具も任意で依存ではありません。何も入れなくてもプラグインは動作します。
+- 実機検証列は「Schema を読み取り確認」と「実操作を実行」を区別します。今回は UIA/PostMessage/ブラウザの実機連携を実行していません。
+- 各道具の原生承認を迂回しません。ブラウザ接続、ファイル送信、ページログイン、丸囲み確認、ページ/ファイル承認は各道具の責務です。公式提携やネイティブ統合は主張しません。
 ## 7. アクティビティモデル
 
 - 5 段階：`idle / light / active / high / unknown`。

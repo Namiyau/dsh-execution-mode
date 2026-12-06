@@ -117,6 +117,23 @@ Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
 - 不缓存窗口归属，不猜测过期句柄；隐藏桌面的 UIA/窗口消息按严格后台参数工作，真实键鼠不被自动升级。
 - 诊断记录 channel（browser/desktop/hidden/vm/workflow）、fallback（none/possible/unknown）、wincu 工作方式；弹窗显示通道、回退风险和确认来源。
 
+### 6.2 工具生态兼容矩阵（v0.2.7）
+
+| 工具 | 风险分类（代码层） | 提示词路由建议 | 源码 / 模拟测试 | Windows 实机验证 |
+| --- | --- | --- | --- | --- |
+| DeepSeek Harness | 平台本身，不参与分类 | 平台 | 运行中 | 当前 Host 运行中 |
+| Playwright MCP | 已实现：页面通道后台；evaluate 的 focus/fullscreen、run_code_unsafe 代码按风险 | 已覆盖 | 已覆盖（policy 用例） | 本轮未执行 |
+| Playwright | 已实现：脚本默认 headless 后台，显式 headed 前台 | 已覆盖 | 已覆盖（脚本用例） | 本轮未执行 |
+| Puppeteer | 已实现：同上 | 已覆盖 | 已覆盖（脚本用例） | 本轮未执行 |
+| DoYourWeb | 已实现：browser_* 页面后台；browser_act GUI 检测；app_* 安全网 | 已覆盖 | 已覆盖（browser_* 用例） | 本轮未执行 |
+| Yu-tao-Li Computer Use | 已实现：v0.2.7 通道级（严格后台/可能回退/明确前台） | 已覆盖 | 已覆盖（0.6.6/0.6.7 兼容用例 + 实际 catalog） | 只读核实版本/Schema，未执行 UIA/PostMessage |
+| Copylee Computer Use | 已实现：computer / computer_batch 参数级；app_* 按语义 | 已覆盖 | 已覆盖（Copylee 用例） | 本轮未执行 |
+| Native Shared Browser | 已实现：browser-lane 页面后台 | 已覆盖 | 已覆盖（browser-lane 用例） | 本轮未执行 |
+
+- 风险分类是代码层约束；提示词只是工具选择建议，不保证某个工具一定被使用。
+- 所有工具均为可选，不是依赖；不安装任何一个，插件仍可独立工作。
+- 实机验证列如实区分“已只读核实 Schema”和“已执行真实操作”；本轮没有执行真实 UIA/PostMessage/浏览器联调。
+- 不绕过各工具的原生授权：浏览器连接、文件上传、页面登录、圈画确认、页面/文件授权仍由对应工具负责；没有官方合作或原生集成声明。
 ## 7. 活动模型
 
 - 五级：`idle / light / active / high / unknown`。

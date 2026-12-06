@@ -115,6 +115,23 @@ Loaded locally: `dsh-computer-use-win 0.6.6`, `settings.json` with `desktopTarge
 - No window-ownership cache and no stale handle trust. Hidden-desktop UIA/window messages work as strict background; real input is not auto-upgraded.
 - Diagnostics record channel (browser/desktop/hidden/vm/workflow), fallback (none/possible/unknown) and the wincu work mode; the confirmation shows channel, fallback risk and source.
 
+### 6.2 Tool ecosystem compatibility matrix (v0.2.7)
+
+| Tool | Risk classification (code) | Prompt routing hint | Source / simulated tests | Windows real-device validation |
+| --- | --- | --- | --- | --- |
+| DeepSeek Harness | Platform itself; not classified | Platform | Running | Current Host is running |
+| Playwright MCP | Implemented: page channel background; evaluate focus/fullscreen and run_code_unsafe code risk-classified | Covered | Covered (policy cases) | Not run this round |
+| Playwright | Implemented: headless scripts background, explicit headed foreground | Covered | Covered (script cases) | Not run this round |
+| Puppeteer | Implemented: same as above | Covered | Covered (script cases) | Not run this round |
+| DoYourWeb | Implemented: browser_* page background; browser_act GUI detection; app_* safety net | Covered | Covered (browser_* cases) | Not run this round |
+| Yu-tao-Li Computer Use | Implemented: v0.2.7 channel-level (strict background / may fall back / clearly foreground) | Covered | Covered (0.6.6/0.6.7 cases + installed catalog) | Read-only version/schema check; no UIA/PostMessage run |
+| Copylee Computer Use | Implemented: computer / computer_batch by arguments; app_* by semantics | Covered | Covered (Copylee cases) | Not run this round |
+| Native Shared Browser | Implemented: browser-lane page background | Covered | Covered (browser-lane case) | Not run this round |
+
+- Risk classification is a code-level constraint; prompt routing is only a suggestion and does not guarantee a tool is used.
+- Every tool is optional, not a dependency; the plugin works without any of them.
+- The real-device column distinguishes "schema read-only verified" from "real action executed"; no real UIA/PostMessage/browser integration was run this round.
+- Native approvals are never bypassed: browser connections, file uploads, page sign-in, annotation confirmation and page/file authorization stay with each tool. No official partnership or native integration is claimed.
 ## 7. Activity model
 
 - Five levels: `idle / light / active / high / unknown`.

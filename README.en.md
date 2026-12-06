@@ -102,15 +102,48 @@ Coffee-and-progress → **Talkative**. Going to sleep → **Quiet**.
 - Subagents inherit all three live and cannot loosen them.
 - With execution **Casual** and autonomy **Native**, those two axes inject no prompt; **reporting still adds a short section** (Quiet by default).
 
-## Working with Yu-tao-Li's computer-use plugin
+## 🧩 Good tools deserve good company
 
-Yu-tao-Li's `dsh-computer-use-win` does the actual operating; Execution Mode only decides whether it may interrupt you. v0.2.7 classifies its real channels:
+> Leave the professional work to professional tools. I just make sure they don't interrupt you.
 
-- `dispatch:"background"` click/double-click, single-character keypress, `method:"background"` typing, `fallbackType:false`, `fallbackClick:false`, and `invoke` expand/collapse/scroll-into-view: strict background, no popup.
-- Browser pages (`t...:57`, `t...:address`, `new-tab`, `b...:library-*`): in-page work, no desktop pointer or keyboard.
-- Hidden desktop (`desktop:"background"`) and isolated Hyper-V-style VMs: treated as background, away from this desktop.
-- Default element clicks, element scroll, `type_text auto`, default `invoke`/`set_value`, and `launch_app` without a desktop: may fall back to the foreground internally and are still checked by the current execution mode. In `fast` work mode Yu-tao-Li activates windows itself, so those calls are foreground too.
-- It never changes Yu-tao-Li's settings, browser connections, file uploads or its own approvals.
+`dsh-execution-mode` is not a new browser engine or a computer-use tool. It is a **lightweight execution-policy layer** on DSH: the tools do the work; this plugin decides whether a step may take your foreground, whether to ask first, and how much to narrate.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/ecosystem-dark.png">
+    <img src="docs/ecosystem-light.png" alt="Tool ecosystem: DeepSeek Harness, the three Execution Mode axes, browser, computer-use, testing and shared-debugging tools" width="100%">
+  </picture>
+</p>
+
+### Everyone does their job
+
+| Tool | What it is good at | Relationship to Execution Mode |
+| --- | --- | --- |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | Plugin-based agent host; everything is a plugin | The platform; the three axes feed its prompt and tool lifecycle |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp) | Drive pages through structured accessibility snapshots | Page channel is background; `evaluate` focus/fullscreen and `run_code_unsafe` code are risk-classified |
+| [Playwright](https://github.com/microsoft/playwright) | Testing and automation for Chromium / Firefox / WebKit | Script risk: headless by default is background; explicit headed is foreground |
+| [Puppeteer](https://github.com/puppeteer/puppeteer) | Chrome / Firefox automation and screenshots | Same, based on the script's actual launch flags |
+| [DoYourWeb](https://github.com/SheepofSheep/dsh-doyourweb) | Reference and control existing logged-in Chrome / Edge tabs, with annotations | `browser_*` page work is background; `app_*` is not attributed and is judged by its arguments |
+| [Yu-tao-Li Computer Use](https://github.com/Yu-tao-Li/dsh-computer-use-win) | Windows UIA, hidden desktop, browser lane and VMs | v0.2.7 channel-level classification: strict background / may fall back / clearly foreground |
+| [Copylee Computer Use](https://github.com/copylee711/dsh-computer-use) | Background desktop, four work modes, on-screen annotation | `computer` / `computer_batch` are classified by arguments; `app_*` by semantics |
+| [Native Shared Browser](https://github.com/Ruak/dsh-native-shared-browser) | One live right-sidebar page shared by the user and the agent | In-page work is background; its shared-session authorization is untouched |
+
+### Compatibility, stated plainly
+
+| Layer | Status |
+| --- | --- |
+| Tool risk classification | Implemented for all tools above; Yu-tao-Li is split by its real v0.6.6 / v0.6.7 channels |
+| Prompt-level tool routing | Written into the execution prompt (task suitability, connection state, actual permissions) |
+| Source / simulated tests | 91 tests (90 passed + 1 skipped); Yu-tao-Li also has v0.6.6 / v0.6.7 compatibility cases |
+| Windows real-device validation | DSH itself is running; Yu-tao-Li version/schema was read-only verified; no real UIA / PostMessage run this round |
+
+- Every tool is **optional**, not a dependency. The plugin works with none of them installed.
+- Execution Mode never bypasses a tool's own approvals: browser connections, file uploads, page sign-in, Copylee's annotation confirmation and Yu-tao-Li's page/file authorization remain theirs.
+- This is not an official partnership or a native integration; it is policy collaboration between community tools.
+
+### Thank you
+
+Thanks to the authors and contributors of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), [Playwright](https://github.com/microsoft/playwright), [Puppeteer](https://github.com/puppeteer/puppeteer), [Playwright MCP](https://github.com/microsoft/playwright-mcp), [DoYourWeb](https://github.com/SheepofSheep/dsh-doyourweb), [Yu-tao-Li](https://github.com/Yu-tao-Li/dsh-computer-use-win), [Copylee](https://github.com/copylee711/dsh-computer-use) and [Native Shared Browser](https://github.com/Ruak/dsh-native-shared-browser). Without you, this plugin would only be managing air. (｡･ω･｡)ﾉ
 
 ## Using it
 
