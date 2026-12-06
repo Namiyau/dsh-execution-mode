@@ -1,6 +1,6 @@
 # dsh-execution-mode 技術ノート
 
-> バージョン `0.2.6`。実装と境界の説明です。ユーザー向けの紹介は [README](../README.ja.md) を参照してください。
+> バージョン `0.2.7`。実装と境界の説明です。ユーザー向けの紹介は [README](../README.ja.md) を参照してください。
 
 ## 1. アーキテクチャ
 
@@ -97,6 +97,24 @@ Host は `@deepseek-ai/*` を import しないため、ローカルリンクで�
 - 未知 MCP：デスクトップ引数も browser/page/tab 意味もなければ背面。デスクトップ引数、デスクトップ動詞（window/activate/focus/desktop/mouse/…）、browser/page/tab 名は不明。読み取り接頭辞（list/get/…）は背面。
 - スクリプト：`git/npm/node/tsc/python` は背面、明示 headed/可視 GUI は前面、Playwright/Puppeteer は既定 headless。
 
+## 6.1 Yu-tao-Li コンピューター操作との互換性（v0.2.7）
+
+ローカル実測：`dsh-computer-use-win 0.6.6`、`settings.json` は `desktopTarget: quiet`、`browserFirst: true`。レビュー版 0.6.7（`7a7ea4c`）との差はブラウザ library targets と data path のみで、実行意味は同じです。
+
+| 経路 | 根拠 | リスク |
+| --- | --- | --- |
+| 厳密な背面 | click/double_click + dispatch:background、keypress + background、type_text + method:background、set_value + fallbackType:false、invoke + fallbackClick:false または action=expand/collapse/scroll_into_view、close_window/move_window、launch_app + desktop:background | background |
+| ページ経路 | browserTab（desktop 以外）、t...:数字、t...:address、new-tab、b...:new-tab、b...:connect、b...:library-* | background |
+| 隠しデスクトップ/VM | launch_app desktop:background；desktopTarget=hyperv | background |
+| 前面回帰の可能性 | 既定の要素 click、要素 scroll、type_text auto、既定 invoke、既定 set_value、desktop 未指定の launch_app | foreground（fallback possible） |
+| 明確な前面 | 座標 click、既定 double_click、既定 keypress、type_text clipboard/sendinput、focus/move/drag/activate_window、activate:true、focusMode:main、fast モードの入力 | foreground |
+
+- `wincu.js` は一時 control の `settings.json`（15 秒キャッシュ）と profile の package.json（60 秒キャッシュ）を読み、バージョン・desktopTarget・workMode・browserFirst を取得。失敗時は `available:false` で引数意味に戻ります。
+- `fast`：Yu-tao-Li が入力動作に activate:true を付けるため、厳密な背面引数も前面扱い。`hyperv`：ゲスト内の作業なので背面。
+- batch はトップレベル target と各 steps[].arguments をマージして分類。デスクトップ batch 内のページ要素は unknown。すべて背面のときだけ通します。
+- ウィンドウ所属キャッシュや古いハンドルは信用しません。隠しデスクトップの UIA/ウィンドウメッセージは厳密な背面として動作し、実入力へ自動昇格しません。
+- 診断に channel（browser/desktop/hidden/vm/workflow）、fallback（none/possible/unknown）、wincu の work mode を記録。確認ダイアログに経路・回帰リスク・確認元を表示。
+
 ## 7. アクティビティモデル
 
 - 5 段階：`idle / light / active / high / unknown`。
@@ -134,8 +152,8 @@ Host は `@deepseek-ai/*` を import しないため、ローカルリンクで�
 
 ## 11. テスト
 
-- `node --test --test-force-exit test/`：81 項目（80 成功 + 1 件 semver 範囲チェックをローカルでスキップ）。
-- 40 通り、独立切替、サブエージェント継承、移行、ツールリスク、RPC 境界、3 ボタン UI、タスク拒否、シーン判断、予約/占有、診断相関、Windows プローブ項目と並行サンプリングをカバー。
+- `node --test --test-force-exit test/`：91 項目（90 成功 + 1 件 semver 範囲チェックをローカルでスキップ）。
+- 40 通り、独立切替、サブエージェント継承、移行、ツールリスク、RPC 境界、3 ボタン UI、タスク拒否、シーン判断、予約/占有、診断相関、Windows プローブ項目と並行サンプリングをカバー。さらに Yu-tao-Li 0.6.6/0.6.7 互換（厳密背面、自動昇格、ブラウザ ID、fast/hyperv、batch、実インストール catalog 照合）。
 - 行動検証：同じ多段タスクで寡黙 1 件、おしゃべり 5 件の進捗メッセージ。詳細は [TEST-REPORT](../TEST-REPORT.md)。
 
 ## 12. 既知の制限

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Execution mode",
-    "description": "Three-axis control for DeepSeek Harness: five execution modes with scene-first Smart protection (games, video, meetings, presentations and screen sharing stay in the background; ordinary office work may use the foreground), four autonomy modes and two reporting modes. The three buttons switch independently; a foreground refusal is remembered for the task; native Windows probes read the foreground window, media playback and camera/microphone use without screenshots or titles."
+    "description": "Three-axis control for DeepSeek Harness: five execution modes (scene-first Smart), four autonomy modes and two reporting modes. v0.2.7 adds channel-level Yu-tao-Li computer-use compatibility: strict background UIA/PostMessage calls no longer trigger popups, browser pages, hidden desktops and isolated VMs are recognised, and calls that may fall back to the foreground are still checked by Execution Mode."
   }
 }

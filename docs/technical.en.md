@@ -1,6 +1,6 @@
 # dsh-execution-mode — Technical Notes
 
-> Version `0.2.6`. This document covers implementation and boundaries; see the [README](../README.en.md) for the user-facing introduction.
+> Version `0.2.7`. This document covers implementation and boundaries; see the [README](../README.en.md) for the user-facing introduction.
 
 ## 1. Architecture
 
@@ -97,6 +97,24 @@ Classified from real parameters and target semantics, not names alone:
 - Unknown MCP: no desktop params and no browser/page/tab semantics background; desktop params, desktop verbs (window/activate/focus/desktop/mouse/…) or browser/page/tab names unknown; read-only prefixes (list/get/…) stay background.
 - Scripts: `git/npm/node/tsc/python` background; explicit headed/visible GUI foreground; Playwright/Puppeteer headless by default.
 
+## 6.1 Yu-tao-Li computer-use compatibility (v0.2.7)
+
+Loaded locally: `dsh-computer-use-win 0.6.6`, `settings.json` with `desktopTarget: quiet`, `browserFirst: true`. The reviewed 0.6.7 (`7a7ea4c`) differs only in browser library targets and data paths; execution semantics are the same.
+
+| Channel | Evidence | Risk |
+| --- | --- | --- |
+| Strict background | click/double_click + dispatch:background, keypress + background, type_text + method:background, set_value + fallbackType:false, invoke + fallbackClick:false or action=expand/collapse/scroll_into_view, close_window/move_window, launch_app + desktop:background | background |
+| Page lane | browserTab (not desktop), t...:digits, t...:address, new-tab, b...:new-tab, b...:connect, b...:library-* | background |
+| Hidden desktop/VM | launch_app desktop:background; desktopTarget=hyperv | background |
+| May fall back | default element click, element scroll, type_text auto, default invoke, default set_value, launch_app without desktop | foreground (fallback possible) |
+| Clearly foreground | coordinate click, default double-click, default keypress, type_text clipboard/sendinput, focus/move/drag/activate_window, activate:true, focusMode:main, fast-mode input actions | foreground |
+
+- `wincu.js` reads the temp control `settings.json` (15s cache) and the profile package.json (60s cache) to get version, desktopTarget, workMode and browserFirst; on failure it reports `available:false` and falls back to argument semantics.
+- `fast`: Yu-tao-Li adds activate:true to input actions, so strict background arguments become foreground. `hyperv`: work happens in the guest and is background.
+- Batch merges the top-level target with each steps[].arguments before classifying; page elements inside a desktop batch are unknown; only all-background batches pass.
+- No window-ownership cache and no stale handle trust. Hidden-desktop UIA/window messages work as strict background; real input is not auto-upgraded.
+- Diagnostics record channel (browser/desktop/hidden/vm/workflow), fallback (none/possible/unknown) and the wincu work mode; the confirmation shows channel, fallback risk and source.
+
 ## 7. Activity model
 
 - Five levels: `idle / light / active / high / unknown`.
@@ -134,8 +152,8 @@ Classified from real parameters and target semantics, not names alone:
 
 ## 11. Tests
 
-- `node --test --test-force-exit test/`: 81 tests (80 passed + 1 semver range check skipped locally).
-- Covers 40 combinations, independent switching, subagent inheritance, migration, tool risk, RPC boundaries, the three-button UI, task denials, scene decisions, reservations/occupancy, diagnostics correlation, Windows probe fields and concurrent sampling.
+- `node --test --test-force-exit test/`: 91 tests (90 passed + 1 semver range check skipped locally).
+- Covers 40 combinations, independent switching, subagent inheritance, migration, tool risk, RPC boundaries, the three-button UI, task denials, scene decisions, reservations/occupancy, diagnostics correlation, Windows probe fields and concurrent sampling; plus Yu-tao-Li 0.6.6/0.6.7 compatibility (strict background, auto-upgrade, browser ids, fast/hyperv, batch, installed catalog comparison).
 - Behaviour check: the same multi-step task produced 1 progress message in Quiet and 5 in Talkative; see [TEST-REPORT](../TEST-REPORT.md).
 
 ## 12. Known limits

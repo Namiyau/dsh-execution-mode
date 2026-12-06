@@ -14,15 +14,15 @@ Hand the work to the agent. Take your time back.</p>
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.6-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-80%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6">Download</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7">Download</a> ·
   <a href="docs/technical.en.md">Technical docs</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="TEST-REPORT.md">Test report</a> ·
@@ -102,6 +102,16 @@ Coffee-and-progress → **Talkative**. Going to sleep → **Quiet**.
 - Subagents inherit all three live and cannot loosen them.
 - With execution **Casual** and autonomy **Native**, those two axes inject no prompt; **reporting still adds a short section** (Quiet by default).
 
+## Working with Yu-tao-Li's computer-use plugin
+
+Yu-tao-Li's `dsh-computer-use-win` does the actual operating; Execution Mode only decides whether it may interrupt you. v0.2.7 classifies its real channels:
+
+- `dispatch:"background"` click/double-click, single-character keypress, `method:"background"` typing, `fallbackType:false`, `fallbackClick:false`, and `invoke` expand/collapse/scroll-into-view: strict background, no popup.
+- Browser pages (`t...:57`, `t...:address`, `new-tab`, `b...:library-*`): in-page work, no desktop pointer or keyboard.
+- Hidden desktop (`desktop:"background"`) and isolated Hyper-V-style VMs: treated as background, away from this desktop.
+- Default element clicks, element scroll, `type_text auto`, default `invoke`/`set_value`, and `launch_app` without a desktop: may fall back to the foreground internally and are still checked by the current execution mode. In `fast` work mode Yu-tao-Li activates windows itself, so those calls are foreground too.
+- It never changes Yu-tao-Li's settings, browser connections, file uploads or its own approvals.
+
 ## Using it
 
 <p align="center">
@@ -118,7 +128,7 @@ Coffee-and-progress → **Talkative**. Going to sleep → **Quiet**.
 
 Requires **DeepSeek Harness Desktop 0.2.2-rc.5 or newer** (0.2.3 dev builds work) and **Windows 10/11**.
 
-1. Download `dsh-execution-mode-0.2.6.tgz` from the [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6) and extract it.
+1. Download `dsh-execution-mode-0.2.7.tgz` from the [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7) and extract it.
 2. Settings → Plugins → Add plugin, then pick the extracted folder.
 3. Create a session; the three buttons appear left of the composer.
 

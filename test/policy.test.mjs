@@ -186,59 +186,107 @@ test('unknown app_* tools are not attributed to Copylee', () => {
   assert.equal(classifyToolCall('app_type_text', {}).risk, 'unknown')
 })
 
-test('Wincu: element vs screen coordinates, browserTab, UIA fallback', () => {
-  const P = (name, args) => classifyToolCall(`mcp__wincu__windows_computer_use_${name}`, args).risk
-  assert.equal(P('screenshot', {}), 'background')
-  assert.equal(P('screenshot', { activate: true }), 'foreground')
-  assert.equal(P('click', { elementId: 'uia-3' }), 'background')
-  assert.equal(P('click', { x: 10, y: 20 }), 'foreground')
-  assert.equal(P('click', { elementId: 'uia-3', activate: true }), 'foreground')
-  assert.equal(P('click', { browserTab: 'tab-1', elementId: 'e1' }), 'background')
-  assert.equal(P('click', { dispatch: 'foreground', elementId: 'uia-3' }), 'foreground')
-  assert.equal(P('double_click', { elementId: 'uia-3' }), 'unknown')
-  assert.equal(P('double_click', { x: 10, y: 20 }), 'foreground')
-  assert.equal(P('type_text', { text: 'a', method: 'sendinput' }), 'foreground')
-  assert.equal(P('type_text', { text: 'a', method: 'background' }), 'background')
-  assert.equal(P('type_text', { text: 'a', browserTab: 'tab-1' }), 'background')
-  assert.equal(P('type_text', { text: 'a', nativeWindowHandle: 1 }), 'unknown')
-  assert.equal(P('type_text', { text: 'a', method: 'clipboard' }), 'unknown')
-  assert.equal(P('type_text', { text: 'a' }), 'unknown')
-  assert.equal(P('invoke', { elementId: 'uia-3', fallbackClick: false }), 'background')
-  assert.equal(P('invoke', { elementId: 'uia-3' }), 'unknown')
-  assert.equal(P('invoke', { elementId: 'uia-3', activate: true }), 'foreground')
-  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x' }), 'unknown')
-  assert.equal(P('set_value', { browserTab: 'tab-1', elementId: 'node-1', value: 'x' }), 'background')
-  assert.equal(P('scroll', { elementId: 'uia-3' }), 'background')
-  assert.equal(P('scroll', { deltaY: 300 }), 'foreground')
-  assert.equal(P('focus', { hwnd: 1 }), 'foreground')
-  assert.equal(P('launch_app', { target: 'notepad' }), 'foreground')
-  assert.equal(P('launch_app', { target: 'notepad', desktop: 'current' }), 'foreground')
-  assert.equal(P('launch_app', { target: 'notepad', desktop: 'background' }), 'background')
-  assert.equal(P('move', { x: 1, y: 2 }), 'foreground')
+test('Wincu v0.6.6/v0.6.7: strict background, background-first and foreground', () => {
+  const P = (name, args, context) => classifyToolCall('mcp__wincu__windows_computer_use_' + name, args, context).risk
+  const quiet = { wincu: { desktopTarget: 'quiet' } }
+
+  // Strict background: PostMessage / WM_CHAR / UIA patterns with fallback off.
+  assert.equal(P('screenshot', {}, quiet), 'background')
+  assert.equal(P('click', { elementId: 'uia-3', dispatch: 'background' }, quiet), 'background')
+  assert.equal(P('click', { x: 10, y: 20, dispatch: 'background' }, quiet), 'background')
+  assert.equal(P('double_click', { elementId: 'uia-3', dispatch: 'background' }, quiet), 'background')
+  assert.equal(P('keypress', { keys: ['a'], dispatch: 'background' }, quiet), 'background')
+  assert.equal(P('type_text', { text: 'a', method: 'background' }, quiet), 'background')
+  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x', fallbackType: false }, quiet), 'background')
+  assert.equal(P('invoke', { elementId: 'uia-3', fallbackClick: false }, quiet), 'background')
+  assert.equal(P('invoke', { elementId: 'uia-3', action: 'expand' }, quiet), 'background')
+  assert.equal(P('invoke', { elementId: 'uia-3', action: 'collapse' }, quiet), 'background')
+  assert.equal(P('invoke', { elementId: 'uia-3', action: 'scroll_into_view' }, quiet), 'background')
+  assert.equal(P('close_window', { nativeWindowHandle: 1, activate: true }, quiet), 'background')
+
+  // Background-first paths that may upgrade internally to real input.
+  assert.equal(P('click', { elementId: 'uia-3' }, quiet), 'foreground')
+  assert.equal(P('scroll', { elementId: 'uia-3' }, quiet), 'foreground')
+  assert.equal(P('type_text', { text: 'a', nativeWindowHandle: 1 }, quiet), 'foreground')
+  assert.equal(P('type_text', { text: 'a' }, quiet), 'foreground')
+  assert.equal(P('invoke', { elementId: 'uia-3' }, quiet), 'foreground')
+  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x' }, quiet), 'foreground')
+
+  // Clearly foreground.
+  assert.equal(P('click', { x: 10, y: 20 }, quiet), 'foreground')
+  assert.equal(P('double_click', { elementId: 'uia-3' }, quiet), 'foreground')
+  assert.equal(P('keypress', { keys: ['ctrl', 'a'] }, quiet), 'foreground')
+  assert.equal(P('type_text', { text: 'a', method: 'sendinput' }, quiet), 'foreground')
+  assert.equal(P('type_text', { text: 'a', method: 'clipboard' }, quiet), 'foreground')
+  assert.equal(P('focus', { hwnd: 1 }, quiet), 'foreground')
+  assert.equal(P('move', { x: 1, y: 2 }, quiet), 'foreground')
+  assert.equal(P('launch_app', { target: 'notepad', desktop: 'current' }, quiet), 'foreground')
+  assert.equal(P('launch_app', { target: 'notepad' }, quiet), 'foreground')
+  assert.equal(P('launch_app', { target: 'notepad', desktop: 'background' }, quiet), 'background')
+
+  // Unknown targets are not silently treated as background.
+  assert.equal(P('click', {}, quiet), 'unknown')
+  assert.equal(P('click', { elementId: 'uia-3', activate: true }, quiet), 'foreground')
 })
 
-test('Wincu: browserTab page coordinates are not desktop pointer input', () => {
-  const P = (name, args) => classifyToolCall(`mcp__wincu__windows_computer_use_${name}`, args).risk
-  assert.equal(P('click', { browserTab: 'tab-1', x: 10, y: 20 }), 'background')
-  assert.equal(P('click', { browserTab: 'desktop', x: 10, y: 20 }), 'foreground')
-  assert.equal(P('double_click', { browserTab: 'tab-1', x: 10, y: 20 }), 'background')
-  assert.equal(P('move', { browserTab: 'tab-1', x: 10, y: 20 }), 'background')
-  assert.equal(P('scroll', { browserTab: 'tab-1', x: 10, y: 20 }), 'background')
-  assert.equal(P('click', { elementId: 't1abcd:node-7' }), 'background')
-  assert.equal(P('click', { elementId: 'web:t1abcd:node-7' }), 'background')
-  assert.equal(P('click', { browserTab: 'tab-1', elementId: 'node-7' }), 'background')
-  assert.equal(P('invoke', { browserTab: 'tab-1', elementId: 'node-7' }), 'background')
-  assert.equal(P('type_text', { browserTab: 'tab-1', text: 'hello' }), 'background')
-  assert.equal(P('batch', { browserTab: 'tab-1', steps: [{ action: 'click', name: 'a' }] }), 'background')
+test('Wincu: browser lane ids and new-tab/library targets stay background', () => {
+  const P = (name, args, context) => classifyToolCall('mcp__wincu__windows_computer_use_' + name, args, context)
+  const quiet = { wincu: { desktopTarget: 'quiet' } }
+  for (const args of [
+    { browserTab: 'tab-1', elementId: 'e1' },
+    { elementId: 't1abcd:57' },
+    { elementId: 'web:t1abcd:address' },
+    { elementId: 'new-tab' },
+    { elementId: 'b1a2:new-tab' },
+    { elementId: 'b1a2:connect' },
+    { elementId: 'b1a2:library-bookmarks' },
+    { elementId: 'b1a2:library-history' },
+    { elementId: 'b1a2:library-downloads' },
+  ]) {
+    const result = P('click', args, quiet)
+    assert.equal(result.risk, 'background', JSON.stringify(args))
+    assert.equal(result.channel, 'browser')
+  }
+  assert.equal(P('set_value', { elementId: 'new-tab', value: 'https://example.com' }, quiet).risk, 'background')
+  assert.equal(P('click', { browserTab: 'tab-1', x: 10, y: 20 }, quiet).risk, 'background')
+  assert.equal(P('click', { browserTab: 'desktop', x: 10, y: 20 }, quiet).risk, 'foreground')
+  assert.equal(P('click', { browserTab: 'tab-1', elementId: 't1:57', activate: true }, quiet).risk, 'background')
 })
 
-test('Wincu batch/testCase is inspected recursively', () => {
-  const P = (args) => classifyToolCall('mcp__wincu__windows_computer_use_batch', args).risk
-  assert.equal(P({ testCase: { operation: 'list' } }), 'background')
-  assert.equal(P({ testCase: { operation: 'save', name: 'x' } }), 'background')
-  assert.equal(P({ testCase: { operation: 'run', name: 'x' } }), 'unknown')
-  assert.equal(P({ steps: [{ action: 'set_value', name: 'a' }, { action: 'expect', name: 'b' }] }), 'background')
-  assert.equal(P({ steps: [{ action: 'click', name: 'a' }] }), 'unknown')
+test('Wincu: fast/hyperv modes and batch merging', () => {
+  const P = (name, args, context) => classifyToolCall('mcp__wincu__windows_computer_use_' + name, args, context).risk
+  const fast = { wincu: { desktopTarget: 'fast' } }
+  const hyperv = { wincu: { desktopTarget: 'hyperv', vmBackend: 'hyperv' } }
+
+  // Fast mode adds activate:true to input actions.
+  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x', fallbackType: false }, fast), 'foreground')
+  assert.equal(P('click', { elementId: 'uia-3', dispatch: 'background' }, fast), 'foreground')
+  assert.equal(P('screenshot', {}, fast), 'background')
+  // Hyper-V guest work does not touch this desktop.
+  assert.equal(P('click', { x: 10, y: 20 }, hyperv), 'background')
+  assert.equal(P('type_text', { text: 'a', method: 'sendinput' }, hyperv), 'background')
+
+  const B = (args, context) => P('batch', args, context)
+  assert.equal(B({ windowTitle: 'x', steps: [
+    { action: 'click', arguments: { elementId: 'uia-1', dispatch: 'background' } },
+    { action: 'set_value', arguments: { elementId: 'uia-1', value: 'x', fallbackType: false } },
+    { action: 'wait', arguments: {} },
+  ] }, fast), 'foreground')
+  assert.equal(B({ windowTitle: 'x', steps: [
+    { action: 'click', arguments: { elementId: 'uia-1', dispatch: 'background' } },
+    { action: 'set_value', arguments: { elementId: 'uia-1', value: 'x', fallbackType: false } },
+    { action: 'wait', arguments: {} },
+  ] }, { wincu: { desktopTarget: 'quiet' } }), 'background')
+  assert.equal(B({ windowTitle: 'x', steps: [
+    { action: 'click', arguments: { elementId: 'uia-1', dispatch: 'background' } },
+    { action: 'click', arguments: { elementId: 'uia-2' } },
+  ] }, { wincu: { desktopTarget: 'quiet' } }), 'foreground')
+  assert.equal(B({ windowTitle: 'x', activate: true, steps: [
+    { action: 'set_value', arguments: { elementId: 'uia-1', value: 'x', fallbackType: false } },
+  ] }, { wincu: { desktopTarget: 'quiet' } }), 'foreground')
+  assert.equal(B({ browserTab: 'b1', steps: [{ action: 'click', arguments: { elementId: 't1:2' } }] }, { wincu: { desktopTarget: 'quiet' } }), 'background')
+  assert.equal(B({ testCase: { operation: 'run', name: 'x' } }, { wincu: { desktopTarget: 'quiet' } }), 'unknown')
+  assert.equal(B({ experience: { operation: 'list' } }, { wincu: { desktopTarget: 'quiet' } }), 'background')
 })
 
 test('Playwright: page operations are background, headed/unreadable code is not', () => {

@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.6-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-80%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6">下载</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7">下载</a> ·
   <a href="docs/technical.md">技术文档</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="TEST-REPORT.md">测试报告</a> ·
@@ -102,6 +102,16 @@
 - 子 Agent 实时继承三个维度，不能自己放宽。
 - 执行方式选“随意”、自主模式选“原生”时，这两个维度不注入提示词；**汇报模式仍会加一小段汇报约束**（默认寡言）。
 
+## 和 Yu-tao-Li 电脑操控插件一起用
+
+Yu-tao-Li 的 `dsh-computer-use-win` 负责实际操控，Execution Mode 只决定“要不要打扰你”。v0.2.7 按它的真实通道分类：
+
+- `dispatch:"background"` 的点击/双击、单字符按键、`method:"background"` 输入、`fallbackType:false`、`fallbackClick:false`、`invoke` 的展开/折叠/滚动到视图：明确后台，不弹窗。
+- 浏览器页面（`t...:57`、`t...:address`、`new-tab`、`b...:library-*`）：页面内操作，不占桌面鼠标键盘。
+- 隐藏桌面（`desktop:"background"`）和 Hyper-V 等已隔离虚拟机：按后台处理，不碰本机前台。
+- 默认元素点击、元素滚动、`type_text auto`、默认 `invoke`/`set_value`、未指定 desktop 的 `launch_app`：可能内部回退前台，仍会按当前执行模式检查；`fast` 工作方式下 Yu-tao-Li 会主动激活窗口，也按前台处理。
+- 不修改 Yu-tao-Li 的设置、浏览器连接、文件上传或它自己的安全授权。
+
 ## 用起来
 
 <p align="center">
@@ -118,7 +128,7 @@
 
 要求：**DeepSeek Harness Desktop 0.2.2-rc.5 或更新**（0.2.3 开发版也可）、**Windows 10/11**。
 
-1. 从 [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6) 下载 `dsh-execution-mode-0.2.6.tgz`，解压到任意目录。
+1. 从 [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7) 下载 `dsh-execution-mode-0.2.7.tgz`，解压到任意目录。
 2. 设置 → 插件 → 添加插件，选择解压后的目录。
 3. 新建会话，输入框左侧会出现三个按钮。
 

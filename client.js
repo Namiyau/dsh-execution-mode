@@ -108,6 +108,10 @@ window.__ModuleLoader__.load({
       'settings.saved': '已保存',
       'settings.saving': '保存中…',
       'settings.diagnostics': '路由诊断日志',
+      'settings.wincu': 'Yu-tao-Li 兼容',
+      'settings.wincuInfo': '版本 {version} · 工作方式 {mode} · 目标 {target}',
+      'settings.wincu': 'Yu-tao-Li compatibility',
+      'settings.wincuInfo': 'Version {version} · work mode {mode} · target {target}',
       'settings.diagnosticsHint': '只记录模式、工具、风险与决策，不记录窗口标题、输入内容或网页内容。',
       'settings.refresh': '刷新',
       'settings.clear': '清空',
@@ -1174,13 +1178,17 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'dem-row-hint' },
                 t('settings.probe', { state: diagnostics.probe?.running ? t('settings.probeOn') : t('settings.probeOff') }))
               : null,
+            diagnostics?.wincu
+              ? h('div', { className: 'dem-row-hint' },
+                t('settings.wincuInfo', { version: diagnostics.wincu.version ?? 'n/a', mode: diagnostics.wincu.workMode ?? 'unknown', target: diagnostics.wincu.desktopTarget ?? 'unknown' }))
+              : null,
             h('div', { className: 'dem-log' },
               diagnostics && diagnostics.log && diagnostics.log.length > 0
                 ? diagnostics.log.map((entry, index) => h('div', {
                   key: `${entry.ts}-${index}`,
                   className: 'dem-log-row',
                   'data-decision': entry.decision ?? '',
-                  title: [entry.evidence, entry.scene, entry.call, entry.purpose].filter(Boolean).join(' · '),
+                  title: [entry.channel, entry.fallback, entry.evidence, entry.scene, entry.call, entry.purpose, entry.wincu].filter(Boolean).join(' · '),
                 },
                 h('span', { className: 'dem-log-cell' }, new Date(entry.ts).toLocaleTimeString()),
                 h('span', { className: 'dem-log-cell dem-log-mode' }, entry.mode ?? entry.reason ?? ''),

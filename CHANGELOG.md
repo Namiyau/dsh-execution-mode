@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.7 — 2026-12-06
+
+### 与 Yu-tao-Li 电脑操控插件兼容
+
+已只读核实本机实际加载：**dsh-computer-use-win 0.6.6**（提交审查版本 0.6.7 / `7a7ea4c`），实际 `settings.json` 为 `desktopTarget: "quiet"`、`browserFirst: true`、全部工具启用。按 v0.6.6 与 v0.6.7 的实际 `catalog.mjs`、`server.mjs`、`policy.mjs`、`windows-uia.ps1` 语义分类，而不是按工具名或 README。
+
+- **严格后台**（不弹窗）：
+  - `click` / `double_click` + `dispatch:"background"`：PostMessage，失败返回 `background_unavailable` 并建议另行前台调用，不会在本次调用中自动升级。
+  - `keypress` + `dispatch:"background"`：仅单字符 WM_CHAR；和弦/功能键直接报错。
+  - `type_text` + `method:"background"`：WM_CHAR，无剪贴板、无前台。
+  - `set_value` + `fallbackType:false`：仅 ValuePattern/EM_REPLACESEL。
+  - `invoke` + `fallbackClick:false`，或 `action` 为 `expand` / `collapse` / `scroll_into_view`。
+  - `close_window` / `move_window`（`activate` 被忽略）。
+  - `launch_app` + `desktop:"background"`（隐藏桌面）。
+  - 浏览器页面通道：`browserTab`、`t...:数字`、`t...:address`、`new-tab`、`b...:new-tab`、`b...:connect`、`b...:library-*`（v0.6.7 新增）。
+- **优先后台但可能内部回退前台**：`click` 默认元素（UIA 失败后 SendInput）、元素 `scroll`、`type_text method:"auto"`、默认 `invoke`（fallbackClick）、默认 `set_value`（fallbackType）、`launch_app` 未指定 desktop（隐藏桌面不可用时回退当前桌面）。这些按前台风险处理，仍受当前执行模式限制。
+- **明确前台**：坐标点击、默认双击、默认按键、`type_text clipboard/sendinput`、`focus`/`move`/`drag`/`activate_window`。
+- **激活与工作方式**：`activate:true`、`focusMode:"main"` 按前台；读取实际 `desktopTarget`，`fast` 模式下 Yu-tao-Li 会给输入动作加 `activate:true`，因此按前台；`hyperv` 为已隔离虚拟机，按后台（不占用本机前台）。
+- **batch**：合并顶层 `browserTab/windowTitle/processId/nativeWindowHandle/activate` 与每个 `steps[].arguments`，逐项分类；全部后台才放行，出现前台/未知按实际风险处理；桌面 batch 中的页面元素判为未知。
+- **浏览器/隐藏桌面/VM**：页面坐标不等于桌面坐标；隐藏桌面只做 UIA/窗口消息；不缓存窗口归属，不猜测过期句柄，不把整个 wincu 工具组加白名单。
+- **诊断**：新增只读的 Yu-tao-Li 版本/工作方式探测，日志记录 `channel`（browser/desktop/hidden/vm/workflow）、`fallback`（none/possible/unknown）、`wincu` 工作方式和拒绝原因；确认弹窗显示通道、回退风险、确认来源和许可范围。
+- 未修改 Yu-tao-Li、其设置、全局工作方式、虚拟机或浏览器授权；未重启其服务。
+
+### 测试
+
+- 回归测试增至 **91 项**（90 通过 + 1 项 `semver` 检查本机跳过）。
+- 新增 Yu-tao-Li 兼容测试：v0.6.6 语义表、v0.6.7 library targets、fast/hyperv 工作方式、batch 合并、实际安装 catalog 的浏览器 ID 对照、只读版本/模式探测；Host 生命周期覆盖三种执行模式下的严格后台调用、自动升级检查、VM 隔离和诊断字段。
+
 ## 0.2.6 — 2026-12-06
 
 ### 智能模式：场景优先

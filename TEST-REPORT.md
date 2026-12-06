@@ -1,115 +1,106 @@
-# dsh-execution-mode v0.2.6 测试报告
+# dsh-execution-mode v0.2.7 测试报告
 
 日期：2026-12-06 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
-测试对象：v0.2.6 源码与打包产物。**运行中的 DSH 客户端/Host 未被关闭、退出、重启、刷新或重新加载；没有强制热更新插件。**
+测试对象：v0.2.7 源码与打包产物。**运行中的 DSH 客户端/Host 未被关闭、退出、重启、刷新或重新加载；Yu-tao-Li 服务未重启；没有强制热更新插件。**
 
-v0.2.6 重点修复智能模式的实际使用问题：重复申请前台、把“用户动了鼠标”当成打扰理由、Agent 输入误判、许可与资源锁混在一起、申请原因与诊断不完整。
+v0.2.7 重点修复与 Yu-tao-Li `dsh-computer-use-win` 的兼容性：明确后台的 UIA/PostMessage 调用不再误弹窗，可能自动回退前台的调用仍受 Execution Mode 检查。
 
-## 1. 可复现命令
+## 1. 只读核实结果
+
+| 项目 | 实测 |
+| --- | --- |
+| 本机实际加载 | **dsh-computer-use-win 0.6.6**（`%TEMP%\dsh-wcu-control-*` 的 `settings.json` 与 profile `package.json`） |
+| 审查版本 | **0.6.7 / `7a7ea4c`**（GitHub 只读获取；与 0.6.6 的执行语义差异只有 `LIBRARY_TARGET` 与 data path） |
+| 工作方式 | `desktopTarget: "quiet"`，`workMode: quiet` |
+| 浏览器 | `browserFirst: true`，`browserEnabled: true`，`browserAttachUser: false`，扩展启用 |
+| 桌面工具 | `computerUseEnabled: true`，全部工具启用 |
+| 虚拟机 | `vmBackend: "hyperv"`，但 `desktopTarget` 不是 hyperv，当前仍走本机 quiet |
+| 实际语义依据 | `mcp/catalog.mjs`、`mcp/server.mjs`（`mayUpgrade`/`modeArgs`/`launchApp`）、`mcp/policy.mjs`、`scripts/windows-uia.ps1`（click/double_click/keypress/type_text/set_value/invoke/scroll 分支） |
+
+## 2. 可复现命令
 
 ```powershell
 git clone https://github.com/Namiyau/dsh-execution-mode.git
 cd dsh-execution-mode
-node --check index.js client.js lib/policy.js lib/store.js lib/activity.js
+node --check index.js client.js lib/policy.js lib/store.js lib/activity.js lib/wincu.js
 node --test --test-force-exit --test-timeout=30000 test/
 ```
 
-UI 用例需要 React 19 + jsdom，把 `DEM_RENDER_DIR` 指向装有这两个包的临时目录。
+UI 用例需要 React 19 + jsdom，把 `DEM_RENDER_DIR` 指向装有这两个包的临时目录。Yu-tao-Li 兼容用例在未安装该插件时自动跳过安装对照项。
 
-## 2. 结果摘要
+## 3. 分类结果与验证
+
+### 3.1 严格后台（不弹窗）
+
+| 调用 | 依据 |
+| --- | --- |
+| `click` / `double_click` + `dispatch:"background"` | PostMessage；失败 `background_unavailable`，不会本次自动前台 |
+| `keypress` + `dispatch:"background"` | 单字符 WM_CHAR；和弦直接报错 |
+| `type_text` + `method:"background"` | WM_CHAR；无剪贴板/前台 |
+| `set_value` + `fallbackType:false` | 仅 ValuePattern/EM_REPLACESEL |
+| `invoke` + `fallbackClick:false` | 仅 UIA pattern |
+| `invoke` + `action:expand/collapse/scroll_into_view` | 仅 UIA pattern |
+| `close_window` / `move_window` | WM_CLOSE / SetWindowPos，`activate` 被忽略 |
+| `launch_app` + `desktop:"background"` | 隐藏桌面 |
+| 浏览器页面 | `browserTab`、`t...:数字`、`t...:address`、`new-tab`、`b...:new-tab`、`b...:connect`、`b...:library-*` |
+
+Host 测试：smart / background-first / force-background 三种模式逐项调用，全部 `allow` 且问题数 0；诊断日志包含 `channel`、`fallback:"none"`、`wincu:"quiet"`。
+
+### 3.2 可能自动回退前台（仍检查）
+
+| 调用 | 真实语义 |
+| --- | --- |
+| 默认元素 `click` | UIA 失败后 `Assert-InputAllowed` → `WCU_NEEDS_INPUT` → server `mayUpgrade` 前台重试 |
+| 元素 `scroll` | ScrollPattern 失败后升级真实滚轮 |
+| `type_text` `auto` | Win32 编辑后台；其他控件借用窗口剪贴板粘贴 |
+| 默认 `invoke` | 无 pattern 时 fallback click（真实输入） |
+| 默认 `set_value` | 无 ValuePattern 时 focus + 全选 + 粘贴 |
+| `launch_app` 未指定 desktop | quiet 先试隐藏桌面，不可用时回退当前桌面 |
+
+测试：background-first 下默认元素 click 触发 1 次确认；force-background 下直接拒绝且不弹窗；`fast` 模式下严格 UIA 参数也按前台（因为 `modeArgs` 加 `activate:true`）。
+
+### 3.3 浏览器、隐藏桌面、VM
+
+- 浏览器页面 ID 与实际安装 `catalog.mjs` 的 `isBrowserElementId` 对照通过（0.6.6）；0.6.7 的 library targets 用 fixtures 覆盖。
+- `browserTab:"desktop"` + 坐标按桌面前台；页面坐标不当作桌面坐标。
+- 隐藏桌面 `launch_app desktop:"background"` 与严格后台 UIA 参数按后台；真实键鼠不会被自动升级。
+- `desktopTarget:"hyperv"` 时所有 wincu 调用按后台（来宾内操作），测试用测试钩子模拟；未修改实际 VM 配置。
+- 未缓存窗口归属，不信任过期句柄；这是有意的保守选择，报告限制中注明。
+
+### 3.4 batch
+
+- 顶层 `browserTab/windowTitle/processId/nativeWindowHandle/activate` 与每个 `steps[].arguments` 合并后逐项分类。
+- 全部后台（含 `wait`）→ background；出现前台（如默认元素 click）→ foreground；出现未知步骤/桌面 batch 内页面元素 → unknown。
+- 顶层 `activate:true` 会使后续步骤按前台。
+- `testCase:run` 未知（保存的工作流不可见）；`testCase:list/show/save` 与 `experience:list/save/forget` 后台。
+
+### 3.5 诊断
+
+- `state` 与 `diagnostics` 返回只读 `wincu` 信息：版本、`desktopTarget`、`workMode`、`vmBackend`、`browserFirst`。
+- 日志记录 `channel`（browser/desktop/hidden/vm/workflow）、`fallback`（none/possible/unknown）、`wincu` 工作方式、风险/证据、许可/拒绝/派发/结果；确认弹窗显示通道、回退风险、确认来源（Execution Mode）和许可范围。
+- 不记录窗口标题、输入内容、凭据或完整命令。
+
+## 4. 测试统计
 
 | 类型 | 结果 |
 | --- | --- |
-| 源码测试 | **81 项：80 通过 + 1 项跳过**（跳过项是 `semver` 范围检查，本机插件目录未安装 `semver`） |
-| Host 决策模拟（真实 `tools/pre-execute`/`execute`/`result` 生命周期） | 35 项通过 |
-| Windows 探针实测 | 通过：窗口/进程/全屏/覆盖比例/显示器数/媒体播放/摄像头/麦克风字段，3 个并发采样正确串行 |
-| 真实 DSH 客户端验收 | **未执行**（按要求不重载 Host） |
-| 40 种模式组合 | 通过，三轴提示词仍独立 |
+| 源码回归 | **91 项：90 通过 + 1 项跳过**（跳过项是 `semver` 范围检查，本机插件目录未安装 `semver`） |
+| Host 生命周期 | 39 项通过（pre-execute / execute / result / RPC / 三轴 / 场景 / 预约） |
+| Yu-tao-Li 兼容 | 6 项通过（v0.6.6 fixtures、v0.6.7 library、fast/hyperv、batch、实际 catalog 对照、只读探测） |
+| Windows 探针实测 | 通过（媒体会话、摄像头/麦克风、窗口覆盖、显示器数、并发采样） |
 | 打包解压 | 17 个文件哈希与源码一致；packaged `apply` 成功 |
-| v0.2.6 实际安装 | **未执行** |
+| 真实 DSH 客户端验收 | **未执行**（不重载 Host） |
+| Yu-tao-Li 实机联调 | **未执行**（不重启其服务；分类基于真实源码与本地安装 schema） |
 
-## 3. 修复项与验证
+## 5. 未验证与限制
 
-### 3.1 重复申请前台
+- 没有在真实 DSH 客户端里重新加载 v0.2.7；Host 行为是模拟 ctx + 真实工具生命周期钩子。
+- 没有重启 Yu-tao-Li，也没有实机执行 UIA/PostMessage 操作；分类依据是其 0.6.6/0.6.7 源码与实际安装 schema。
+- 隐藏桌面/VM 的“隔离”判断来自 `desktopTarget` 与 `launch_app desktop:"background"`；不缓存窗口归属，因此不会把普通桌面窗口误判为隐藏窗口。
+- `fast` 模式的判定基于 `modeArgs` 源码；实际运行模式以 `settings.json` 为准，读取失败时退回参数语义。
+- 屏幕共享/游戏等场景识别的限制与 v0.2.6 相同。
+- 不响应 `AbortSignal` 的工具仍无法强制终止；插件只中止信号、停止后续派发并释放许可。
 
-- 新增按根会话保存的 `taskDenials`：
-  - “继续后台尝试” → `background`；
-  - “跳过该部分” → `skip`。
-- 后续任何前台/未知风险请求在**分类前**直接拒绝，不再采样、不再弹窗。
-- 子 Agent 通过父链解析到同一根会话，不能绕过。
-- 任务 `turn/end` 或用户切换执行方式清除。
-- 测试：
-  - 同一会话换工具、换参数仍拒绝且问题数不增加；
-  - 子 Agent 拒绝且不弹窗；
-  - `turn/end` 后新任务可以重新申请。
+## 6. 敏感信息
 
-### 3.2 智能模式场景优先
-
-| 条件 | 决策 |
-| --- | --- |
-| 受保护场景 | 默认静默拒绝并建议后台；`smartProtectedPolicy:'ask'` 才询问；Autopilot 始终静默 |
-| 工具风险 unknown | 拒绝并提示核实通道/后台替代，不弹窗 |
-| 检测失败 | 拒绝并提示跳过非关键操作，不弹窗 |
-| 系统空闲 | 直接允许（无人值守） |
-| 普通办公/编程/浏览/聊天 | 允许，持续输入不弹窗 |
-| 普通活跃 + `smartNormalPolicy:'protect'` | 静默保护（或 ask） |
-| 其他会话占用前台 | 有限等待后拒绝并建议后台 |
-
-- 测试覆盖：空闲直接执行、轻/持续活动不弹窗（policy）、窗口化游戏、媒体播放、摄像头会议静默保护、检测失败/未知风险不重复询问。
-
-### 3.3 Windows 场景检测
-
-`scripts/activity.ps1` 新增：
-
-- `coverRatio`、`monitorCount`；
-- `media`（Windows 媒体会话播放状态与应用）与 `mediaSupported`；
-- `micInUse`/`camInUse` 及短应用名列表（CapabilityAccessManager 注册表）；
-- 媒体/设备查询 5s/3s 缓存，失败明确标记。
-
-判定规则：
-
-- 游戏：已知游戏进程 + 全屏或窗口覆盖 ≥55%，或全屏 + 游戏标题；Steam 单独不算。
-- 视频：媒体会话 Playing + 浏览器/播放器在前台或全屏/视频标题；后台放音乐不算。
-- 会议：会议应用 + 摄像头/麦克风/会议标题/全屏；Teams 单独不算。
-- 共享：会议应用 + 共享标题。
-- 演示：演示程序 + 全屏/幻灯片窗口类。
-- 自定义保护应用：进程命中即保护。
-- 仅全屏、无法归类：标记 `fullscreen`，不当作保护场景，也不谎称识别成功。
-
-真实探针测试断言了字段范围与并发采样，未断言具体当前窗口内容。
-
-### 3.4 Agent 输入识别
-
-- `createInputTracker()` 改为按会话保存 burst；`effectiveIdle()` 返回 `os` / `agent-masked` / `agent-other-masked` / `os-user`。
-- 其他会话的模拟输入不会被当作当前用户活跃；真实用户输入会重置 burst。
-- 在 `tools/execute` 开始时标记、结束时 `endAgentInput`，不再只在授予许可时标记。
-- 测试：当前会话/其他会话/真实用户输入三种来源；burst 过期与 reset。
-
-### 3.5 许可与资源互斥
-
-- 授权（lease）与占用（occupancy）分离；只有实际派发期间持有资源锁。
-- 派发前 15 秒预约；未派发自动释放并记录 `allowed-not-dispatched`。
-- 等待用户回答不持有全局决策互斥锁；其他会话占用时在锁外有限等待。
-- 许可到期时若动作正在执行则续期，不再中止。
-- 派发前重新检查任务拒绝、modeRevision、占用和最新场景。
-- 测试：未派发预约在 turn/end 释放、同会话串行、跨会话互斥、模式切换中止在途调用、取消/异常清理。
-
-### 3.6 前台申请原因与诊断
-
-- 弹窗包含任务、原因、工具、确定/风险、后台替代、无法后台原因、当前前台/场景/依据、许可范围。
-- `request_foreground` 新增 `operation`、`background_alternative`、`background_blocked_reason`；缺少具体原因时返回 `missing-reason`，不弹窗。
-- 诊断日志关联 callId：风险/证据、活动/场景、许可/拒绝/派发阻断、执行结果；不记录窗口标题。
-- 测试：弹窗文本包含原因/替代/范围；诊断可按 callId 找到 allow 与 call-completed，且日志不含样本标题。
-
-## 4. 未验证与限制
-
-- **未在真实运行中的 Host 上加载 v0.2.6**：所有 Host 行为是模拟 ctx + 真实工具生命周期钩子；Windows 探针是真实运行。
-- 真实 DSH 客户端中的弹窗排版、诊断界面和设置页未实机验收。
-- 摄像头/麦克风占用来自注册表最近使用时间，可能滞后；媒体会话依赖 Windows 10 1809+，失败时标记不支持。
-- 屏幕共享主要靠会议应用 + 标题证据，不能保证识别所有共享方式。
-- 不响应 `AbortSignal` 的工具仍无法强制终止；插件只能中止信号、停止后续派发并释放许可。
-- 多显示器仅使用前台窗口所在显示器的覆盖比例与显示器数量，不做跨屏内容分析。
-
-## 5. 敏感信息
-
-诊断日志只记录：会话短 ID、callId、工具名、证据标签、活动等级/场景、决策。**不记录**窗口标题、命令全文、键入内容、网页内容、摄像头/麦克风内容或凭据。
+诊断日志只记录：会话短 ID、callId、工具名、证据标签、活动等级/场景、通道、回退风险、决策。**不记录**窗口标题、命令全文、键入内容、网页内容、摄像头/麦克风内容或凭据。

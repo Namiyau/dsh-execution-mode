@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.6-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-80%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6">ダウンロード</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7">ダウンロード</a> ·
   <a href="docs/technical.ja.md">技術ドキュメント</a> ·
   <a href="CHANGELOG.md">変更履歴</a> ·
   <a href="TEST-REPORT.md">テストレポート</a> ·
@@ -102,6 +102,16 @@
 - サブエージェントは 3 軸すべてをリアルタイム継承し、勝手に緩められません。
 - 実行方式「カジュアル」＋自律モード「ネイティブ」では、この 2 軸はプロンプトを注入しません。**報告モードは短い段落を注入します**（既定は寡黙）。
 
+## Yu-tao-Li のコンピューター操作プラグインと併用する
+
+実際の操作は Yu-tao-Li の `dsh-computer-use-win` が担当し、Execution Mode は「邪魔してよいか」だけを決めます。v0.2.7 は実際の経路で分類します：
+
+- `dispatch:"background"` のクリック/ダブルクリック、1 文字キー、`method:"background"` の入力、`fallbackType:false`、`fallbackClick:false`、`invoke` の展開/折りたたみ/スクロール表示：明確な背面、ポップアップなし。
+- ブラウザページ（`t...:57`、`t...:address`、`new-tab`、`b...:library-*`）：ページ内操作で、デスクトップのマウス/キーボードを取りません。
+- 隠しデスクトップ（`desktop:"background"`）と Hyper-V などの隔離 VM：背面として扱い、このデスクトップに触れません。
+- 既定の要素クリック、要素スクロール、`type_text auto`、既定の `invoke`/`set_value`、desktop 未指定の `launch_app`：内部で前面に回帰する可能性があり、現在の実行モードで検査します。`fast` では Yu-tao-Li 自身がウィンドウを激活するため、これらも前面として扱います。
+- Yu-tao-Li の設定、ブラウザ接続、ファイルアップロード、独自の承認は変更しません。
+
 ## 使い方
 
 <p align="center">
@@ -118,7 +128,7 @@
 
 必要環境：**DeepSeek Harness Desktop 0.2.2-rc.5 以上**（0.2.3 開発版も可）、**Windows 10/11**。
 
-1. [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.6) から `dsh-execution-mode-0.2.6.tgz` をダウンロードして展開。
+1. [Release](https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7) から `dsh-execution-mode-0.2.7.tgz` をダウンロードして展開。
 2. 設定 → プラグイン → プラグインを追加 で展開先を選択。
 3. 新しいセッションを作成すると、入力欄の左に 3 つのボタンが表示されます。
 

@@ -1,6 +1,6 @@
 # dsh-execution-mode 技术说明
 
-> 对应版本 `0.2.6`。本文只讲实现与边界，用户向介绍见 [README](../README.md)。
+> 对应版本 `0.2.7`。本文只讲实现与边界，用户向介绍见 [README](../README.md)。
 
 ## 1. 架构总览
 
@@ -98,6 +98,25 @@ Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
 - 未知 MCP：无桌面参数且无 browser/page/tab 语义后台；带桌面参数、桌面动词（window/activate/focus/desktop/mouse/…）或 browser/page/tab 名字未知；只读前缀（list/get/…）仍后台。
 - 脚本：`git/npm/node/tsc/python` 后台；显式 headed/可见 GUI 前台；Playwright/Puppeteer 无标志默认 headless。
 
+## 6.1 Yu-tao-Li 电脑操控兼容（v0.2.7）
+
+本机实际加载：`dsh-computer-use-win 0.6.6`，`settings.json` 为 `desktopTarget: quiet`、`browserFirst: true`。审查版本 0.6.7（`7a7ea4c`）与 0.6.6 的差异只有浏览器 library targets 和 data path；执行语义一致。
+
+| 通道 | 判据 | 风险 |
+| --- | --- | --- |
+| 严格后台 | click/double_click + dispatch:background、keypress + background、type_text + method:background、set_value + fallbackType:false、invoke + fallbackClick:false 或 action=expand/collapse/scroll_into_view、close_window/move_window、launch_app + desktop:background | background |
+| 页面通道 | browserTab（非 desktop）、t...:数字、t...:address、new-tab、b...:new-tab、b...:connect、b...:library-* | background |
+| 隐藏桌面/VM | launch_app desktop:background；desktopTarget=hyperv | background |
+| 可能回退前台 | 默认元素 click、元素 scroll、type_text auto、默认 invoke、默认 set_value、未指定 desktop 的 launch_app | foreground（fallback possible） |
+| 明确前台 | 坐标点击、默认双击、默认按键、type_text clipboard/sendinput、focus/move/drag/activate_window、activate:true、focusMode:main、fast 模式输入动作 | foreground |
+
+
+- `wincu.js` 只读探测临时控制目录的 `settings.json`（15 秒缓存）和 profile 里的 package.json（60 秒缓存），得到版本、desktopTarget、workMode、browserFirst；失败时 `available:false`，分类退回参数语义。
+- `fast` 模式：Yu-tao-Li 的 modeArgs 给输入动作加 activate:true，因此严格后台参数也按前台。`hyperv`：操作在来宾内，按后台。
+- batch 合并顶层目标与 steps[].arguments 后逐项分类；桌面 batch 中的页面元素判为未知；全部后台才放行。
+- 不缓存窗口归属，不猜测过期句柄；隐藏桌面的 UIA/窗口消息按严格后台参数工作，真实键鼠不被自动升级。
+- 诊断记录 channel（browser/desktop/hidden/vm/workflow）、fallback（none/possible/unknown）、wincu 工作方式；弹窗显示通道、回退风险和确认来源。
+
 ## 7. 活动模型
 
 - 五级：`idle / light / active / high / unknown`。
@@ -136,8 +155,8 @@ Host 不 import `@deepseek-ai/*`，所以本地链接安装也能加载。
 
 ## 11. 测试
 
-- `node --test --test-force-exit test/`：81 项（80 通过 + 1 项 semver 范围检查在本机跳过）。
-- 覆盖 40 种组合、三轴独立切换、子 Agent 继承、旧配置迁移、工具风险、RPC 边界、三按钮 UI、任务级拒绝、场景决策、预约/占用、诊断关联、Windows 探针字段与并发采样。
+- `node --test --test-force-exit test/`：91 项（90 通过 + 1 项 semver 范围检查在本机跳过）。
+- 覆盖 40 种组合、三轴独立切换、子 Agent 继承、旧配置迁移、工具风险、RPC 边界、三按钮 UI、任务级拒绝、场景决策、预约/占用、诊断关联、Windows 探针字段与并发采样；另有 Yu-tao-Li 0.6.6/0.6.7 兼容测试（严格后台、自动回退、浏览器 ID、fast/hyperv、batch、实际安装 catalog 对照）。
 - 行为验证：同一多步任务下寡言 1 条过程消息、话痨 5 条；详细结果见 [TEST-REPORT](../TEST-REPORT.md)。
 
 ## 12. 已知限制

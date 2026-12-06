@@ -34,6 +34,7 @@ import {
   samplesActivity,
 } from './lib/policy.js'
 import { createStore } from './lib/store.js'
+import { createWincuProbe } from './lib/wincu.js'
 import {
   createActivityHistory,
   createActivityProbe,
@@ -59,6 +60,7 @@ const DENY_CODE = 'EXECUTION_MODE_FOREGROUND_BLOCKED'
 export function apply(ctx, config = {}) {
   const store = createStore(config)
   const probe = createActivityProbe()
+  const wincu = createWincuProbe()
   const tracker = createInputTracker()
   const history = createActivityHistory({
     windowMs: (store.settings.activityWindowSec ?? 10) * 1000,
@@ -670,7 +672,7 @@ export function apply(ctx, config = {}) {
   }
 
   function askForeground(exec, options) {
-    const { mode, activity, risk, expectedRevision, backgroundAlternative, backgroundBlockedReason, requireReason = false } = options
+    const { mode, activity, risk, expectedRevision, backgroundAlternative, backgroundBlockedReason, requireReason = false, channel, fallback, wincuMode } = options
     const reasonText = typeof options.reason === 'string' ? options.reason.trim() : ''
     const sessionId = exec.agent?.session?.id
     if (requireReason && reasonText.length < 8) {
@@ -715,6 +717,8 @@ export function apply(ctx, config = {}) {
           '原因：' + (reasonText.length > 0 ? reasonText : '工具需要真实前台输入；未提供更具体的原因。'),
           '工具：' + describeToolCall(exec.name, exec.arguments),
           '判断：' + (risk === 'foreground' ? '已确认需要真实前台输入' : '无法确认是否占用前台'),
+          '执行通道：' + (channel || 'desktop') + '；前台回退：' + (fallback === 'possible' ? '可能自动回退前台' : fallback === 'unknown' ? '无法确认' : '明确禁止前台回退') + '；Yu-tao-Li 工作方式：' + (wincuMode || 'unknown'),
+          '确认来源：Execution Mode（Yu-tao-Li 的页面、文件、连接授权仍独立生效）',
           '后台替代：' + (backgroundAlternative || '未提供；请先评估后台方案。'),
         ]
         if (backgroundBlockedReason) lines.push('无法后台的原因：' + backgroundBlockedReason)
@@ -799,13 +803,17 @@ export function apply(ctx, config = {}) {
     const sessionId = exec.agent?.session?.id
     const rootId = rootSessionId(sessionId)
     if (mode === 'force-background') {
+      store.log({ decision: 'denied', session: shortId(sessionId), tool: exec.name, call: exec.callId, risk: cls.risk, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '', wincu: wincu.info().workMode, reason: 'force-background', purpose, source: 'execution-mode' })
       const why = cls.risk === 'unknown'
         ? '无法确认 ' + exec.name + ' 是否占用前台（' + cls.evidence + '）'
         : '拒绝可能占用前台的 ' + exec.name + '（' + cls.evidence + '）'
       return denyResult(mode, cls, null, '执行模式=强制后台：' + why + '。请改用后台替代方案；若无法后台完成，跳过这一步并在最终交付中说明。', 'force-background')
     }
     const denial = taskDenials.get(rootId)
-    if (denial) return denyResult(mode, cls, null, taskDenialMessage(denial), 'task-denied')
+    if (denial) {
+      store.log({ decision: 'denied', session: shortId(sessionId), tool: exec.name, call: exec.callId, risk: cls.risk, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '', wincu: wincu.info().workMode, reason: 'task-denied', purpose, source: 'execution-mode' })
+      return denyResult(mode, cls, null, taskDenialMessage(denial), 'task-denied')
+    }
 
     const initialRevision = revisionForSessionId(sessionId)
     let activity = null
@@ -867,6 +875,7 @@ export function apply(ctx, config = {}) {
     if (first.action === 'deny') {
       if (first.reason === 'task-denied') return denyResult(mode, cls, activity, taskDenialMessage(first.denial), 'task-denied')
       if (first.reason === 'busy-same-session') return denyResult(mode, cls, activity, '当前会话已有前台动作正在执行；请等待它结束后再试。', 'busy-same-session')
+      store.log({ decision: 'denied', session: shortId(sessionId), tool: exec.name, call: exec.callId, risk: cls.risk, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '', wincu: wincu.info().workMode, reason: first.reason, activity: level, scene: scene ?? '', purpose, source: 'execution-mode' })
       return denyDecision(mode, cls, activity, first)
     }
     if (first.action === 'allow') {
@@ -895,6 +904,9 @@ export function apply(ctx, config = {}) {
       backgroundAlternative: context.backgroundAlternative,
       backgroundBlockedReason: context.backgroundBlockedReason,
       requireReason: context.requireReason === true,
+      channel: cls.channel,
+      fallback: cls.fallback,
+      wincuMode: wincu.info().workMode,
     })
     if (answer.stale) {
       store.log({
@@ -945,6 +957,9 @@ export function apply(ctx, config = {}) {
       revision: revisionForSessionId(sessionId),
       risk: cls.risk,
       evidence: cls.evidence,
+      channel: cls.channel ?? '',
+      fallback: cls.fallback ?? '',
+      wincuMode: wincu.info().workMode,
       scene: activity?.scene ?? null,
       level: activity?.level ?? null,
       purpose,
@@ -952,7 +967,8 @@ export function apply(ctx, config = {}) {
     if (typeof sessionId === 'string') reserveForeground(exec, sessionId, rootId, cls, mode)
     store.log({
       decision, session: shortId(sessionId), tool: exec.name, call: exec.callId,
-      risk: cls.risk, evidence: cls.evidence, grant: grant ?? '',
+      risk: cls.risk, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '',
+      wincu: wincu.info().workMode, grant: grant ?? '',
       activity: activity?.level ?? null, scene: activity?.scene ?? '',
       reason, purpose,
     })
@@ -975,11 +991,11 @@ export function apply(ctx, config = {}) {
   async function gate(exec, purpose = 'dispatch') {
     const mode = modeOfAgent(exec.agent)
     if (mode === 'casual') return { allow: true, mode, cls: null, activity: null }
-    const cls = classifyToolCall(exec.name, exec.arguments)
+    const cls = classifyToolCall(exec.name, exec.arguments, { wincu: wincu.info() })
     if (cls.risk === 'background') {
       // Keep the ring useful: log GUI-family background reads, not every read.
       if (cls.evidence !== 'not-gui' && cls.evidence !== 'mcp:api-no-desktop-params') {
-        store.log({ decision: 'background', session: shortId(exec.agent?.session?.id), tool: exec.name, evidence: cls.evidence, purpose })
+        store.log({ decision: 'background', session: shortId(exec.agent?.session?.id), tool: exec.name, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '', wincu: wincu.info().workMode, purpose, source: 'execution-mode' })
       }
       return { allow: true, mode, cls, activity: null }
     }
@@ -1057,7 +1073,7 @@ export function apply(ctx, config = {}) {
     if (mode !== 'force-background') return undefined
     let cls
     try {
-      cls = classifyToolCall(exec.name, exec.arguments)
+      cls = classifyToolCall(exec.name, exec.arguments, { wincu: wincu.info() })
     } catch (error) {
       store.log({ decision: 'guard-error', session: shortId(exec.agent?.session?.id), tool: exec.name, reason: safeError(error) })
       return {
@@ -1147,8 +1163,9 @@ export function apply(ctx, config = {}) {
       if (controller?.signal.aborted === true) outcome = 'call-aborted'
       store.log({
         decision: outcome, session: shortId(pending.sessionId), tool: exec.name, call: exec.callId,
-        risk: pending.risk, evidence: pending.evidence, grant: pending.kind ?? '',
-        scene: pending.scene ?? '', activity: pending.level ?? null, purpose: pending.purpose,
+        risk: pending.risk, evidence: pending.evidence, channel: pending.channel ?? '',
+        fallback: pending.fallback ?? '', wincu: pending.wincuMode ?? '',
+        grant: pending.kind ?? '', scene: pending.scene ?? '', activity: pending.level ?? null, purpose: pending.purpose,
       })
       endOccupancy(pending.sessionId, exec.callId)
       releaseReservation(exec.callId, 'dispatched')
@@ -1278,6 +1295,7 @@ export function apply(ctx, config = {}) {
     historySampler = null
     smartSessions.clear()
     probe.dispose()
+    wincu.dispose()
     store.dispose()
     pendingCalls.clear()
     foregroundControllers.clear()
@@ -1535,6 +1553,7 @@ export function apply(ctx, config = {}) {
           activity,
           denial: taskDenialFor(sessionId),
           protected: activity?.protected === true,
+          wincu: wincu.info(),
           permission: lease
             ? { state: 'granted', kind: lease.kind, expiresInSeconds: Math.max(0, Math.round((lease.expiresAt - Date.now()) / 1000)) }
             : { state: 'none' },
@@ -1663,6 +1682,7 @@ export function apply(ctx, config = {}) {
         return okResult({
           log: store.getLog(limit),
           probe: { running: probe.running, lastSampleAt: cachedActivity?.at ?? null, history: history.stats() },
+          wincu: wincu.info(),
           state: store.stats(),
         })
       }

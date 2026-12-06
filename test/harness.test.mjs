@@ -154,7 +154,17 @@ test('force-background: prompt, guard allow/deny and fail-closed', async (t) => 
     agent: a,
     name: 'mcp__wincu__windows_computer_use_invoke',
     arguments: { elementId: 'uia-1' },
-  }).reason, /无法确认/)
+  }).reason, /可能占用前台/)
+  assert.equal(guard({
+    agent: a,
+    name: 'mcp__wincu__windows_computer_use_set_value',
+    arguments: { elementId: 'uia-1', value: 'x', fallbackType: false },
+  }), undefined)
+  assert.equal(guard({
+    agent: a,
+    name: 'mcp__wincu__windows_computer_use_click',
+    arguments: { elementId: 'uia-1', dispatch: 'background' },
+  }), undefined)
 
   const throwing = new Proxy({}, { get() { throw new Error('boom') }, has() { throw new Error('boom') } })
   const denied = guard({ agent: a, name: 'computer', arguments: throwing })
@@ -901,6 +911,88 @@ test('diagnostics correlate risk, evidence, dispatch and result without titles',
   const completed = log.find((entry) => entry.decision === 'call-completed' && entry.call === 'diag-1')
   assert.ok(completed, 'the result is correlated to the same call')
   assert.equal(JSON.stringify(log).includes('SECRET-PRIVATE-TITLE'), false, 'window titles are never logged')
+})
+
+test('wincu strict background calls bypass confirmation in every execution mode', async (t) => {
+  const calls = [
+    ['click', { elementId: 'uia-1', dispatch: 'background' }],
+    ['double_click', { elementId: 'uia-1', dispatch: 'background' }],
+    ['keypress', { keys: ['a'], dispatch: 'background' }],
+    ['type_text', { text: 'a', method: 'background', nativeWindowHandle: 1 }],
+    ['set_value', { elementId: 'uia-1', value: 'x', fallbackType: false }],
+    ['invoke', { elementId: 'uia-1', fallbackClick: false }],
+    ['invoke', { elementId: 'uia-1', action: 'expand' }],
+    ['close_window', { nativeWindowHandle: 1, activate: true }],
+    ['launch_app', { target: 'notepad', desktop: 'background' }],
+    ['click', { elementId: 't1:57' }],
+    ['set_value', { elementId: 'new-tab', value: 'https://example.com' }],
+    ['click', { elementId: 'b1:library-bookmarks' }],
+  ]
+  for (const mode of ['smart', 'background-first', 'force-background']) {
+    const env = setup(t, { defaultMode: mode }, { sample: { ok: true, idleMs: 120000, process: 'Code', title: 'main.js', fullscreen: false } })
+    const a = agent('wcu-' + mode)
+    for (const [index, [name, args]] of calls.entries()) {
+      const decision = await pre(env.registrations)(execFor(a, 'mcp__wincu__windows_computer_use_' + name, args, mode + '-' + index), allowNext)
+      assert.deepEqual(decision, { kind: 'allow' }, mode + ' ' + name)
+    }
+    assert.equal(env.registrations.questions.length, 0, mode + ' never asks for strict background calls')
+    const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 50 })
+    const entry = diagnostics.result.value.log.find((item) => item.decision === 'background' && item.channel === 'desktop' && String(item.tool).includes('windows_computer_use_click'))
+    assert.ok(entry, 'the background decision is logged')
+    assert.equal(entry.channel, 'desktop')
+    assert.equal(entry.fallback, 'none')
+    assert.ok(['quiet', 'fast', 'hyperv', 'unknown'].includes(entry.wincu))
+  }
+})
+
+test('wincu background-first upgrades are still checked by Execution Mode', async (t) => {
+  const quiet = setup(t, { defaultMode: 'background-first' }, { answers: [backgroundAnswer] })
+  let decision = await pre(quiet.registrations)(execFor(agent('wcu-upgrade'), 'mcp__wincu__windows_computer_use_click', { elementId: 'uia-1' }, 'upgrade-1'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(quiet.registrations.questions.length, 1)
+
+  const forced = setup(t, { defaultMode: 'force-background' })
+  decision = await pre(forced.registrations)(execFor(agent('wcu-force'), 'mcp__wincu__windows_computer_use_click', { elementId: 'uia-1' }, 'force-1'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(forced.registrations.questions.length, 0)
+
+  const previous = globalThis.__dshExecutionModeWincu
+  globalThis.__dshExecutionModeWincu = { desktopTarget: 'fast' }
+  try {
+    const fast = setup(t, { defaultMode: 'background-first' }, { answers: [backgroundAnswer] })
+    decision = await pre(fast.registrations)(execFor(agent('wcu-fast'), 'mcp__wincu__windows_computer_use_set_value', { elementId: 'uia-1', value: 'x', fallbackType: false }, 'fast-1'), allowNext)
+    assert.equal(decision.kind, 'deny')
+    assert.equal(fast.registrations.questions.length, 1, 'fast mode turns a strict UIA call into a foreground decision')
+  } finally {
+    if (previous === undefined) delete globalThis.__dshExecutionModeWincu
+    else globalThis.__dshExecutionModeWincu = previous
+  }
+})
+
+test('wincu isolated VM calls do not borrow this desktop', async (t) => {
+  const previous = globalThis.__dshExecutionModeWincu
+  globalThis.__dshExecutionModeWincu = { desktopTarget: 'hyperv', vmBackend: 'hyperv' }
+  try {
+    const env = setup(t, { defaultMode: 'force-background' })
+    const a = agent('wcu-vm')
+    const decision = await pre(env.registrations)(execFor(a, 'mcp__wincu__windows_computer_use_click', { x: 10, y: 20 }, 'vm-1'), allowNext)
+    assert.deepEqual(decision, { kind: 'allow' })
+    assert.equal(env.registrations.questions.length, 0)
+  } finally {
+    if (previous === undefined) delete globalThis.__dshExecutionModeWincu
+    else globalThis.__dshExecutionModeWincu = previous
+  }
+})
+
+test('state and diagnostics expose the read-only Yu-tao-Li version and work mode', async (t) => {
+  const env = setup(t, { defaultMode: 'foreground' })
+  const state = await callRoute(env.route, 'state', { sessionId: 's1' })
+  assert.equal(state.result.ok, true)
+  assert.equal(typeof state.result.value.wincu, 'object')
+  assert.ok(['quiet', 'fast', 'hyperv', 'unknown'].includes(state.result.value.wincu.workMode))
+  const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 10 })
+  assert.equal(diagnostics.result.ok, true)
+  assert.equal(typeof diagnostics.result.value.wincu, 'object')
 })
 
 /* ------------------------------------------------------------------ */
