@@ -109,10 +109,11 @@
 `dsh-execution-mode` は新しいブラウザエンジンでも、コンピューター操作ツールでもありません。DSH 上の**軽量な実行ポリシー層**です。実行は道具に任せ、このプラグインは「前面を使ってよいか」「先に聞くか」「途中でどれだけ話すか」だけを決めます。
 
 <p align="center">
-  <picture>
+  <a href="docs/ecosystem-light.png"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/ecosystem-dark.png">
     <img src="docs/ecosystem-light.png" alt="ツールエコシステム：DeepSeek Harness、Execution Mode の 3 軸、ブラウザ・コンピューター操作・テスト・共同デバッグの道具" width="100%">
-  </picture>
+  </picture></a><br>
+  <sub>タップで拡大 · 明暗テーマに自動追従 · 下の表が同じ内容のテキスト版です</sub>
 </p>
 
 ### それぞれの仕事

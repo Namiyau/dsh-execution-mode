@@ -109,10 +109,11 @@ Coffee-and-progress → **Talkative**. Going to sleep → **Quiet**.
 `dsh-execution-mode` is not a new browser engine or a computer-use tool. It is a **lightweight execution-policy layer** on DSH: the tools do the work; this plugin decides whether a step may take your foreground, whether to ask first, and how much to narrate.
 
 <p align="center">
-  <picture>
+  <a href="docs/ecosystem-light.png"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/ecosystem-dark.png">
     <img src="docs/ecosystem-light.png" alt="Tool ecosystem: DeepSeek Harness, the three Execution Mode axes, browser, computer-use, testing and shared-debugging tools" width="100%">
-  </picture>
+  </picture></a><br>
+  <sub>Open the full image · light/dark follows your theme · the table below is the same information in text</sub>
 </p>
 
 ### Everyone does their job

@@ -109,10 +109,11 @@
 `dsh-execution-mode` 不是新的浏览器引擎，也不是电脑操控工具。它是 DSH 上的一层**轻量执行策略**：工具负责执行，它负责判断“这次操作该不该占用你的前台、要不要先问你、过程中说多少”。
 
 <p align="center">
-  <picture>
+  <a href="docs/ecosystem-light.png"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/ecosystem-dark.png">
     <img src="docs/ecosystem-light.png" alt="工具生态架构图：DeepSeek Harness、Execution Mode 三轴，以及浏览器、电脑操控、测试和共同调试工具" width="100%">
-  </picture>
+  </picture></a><br>
+  <sub>点开看大图 · 明暗主题自动切换 · 下方表格是同一信息的文字版</sub>
 </p>
 
 ### 各司其职
