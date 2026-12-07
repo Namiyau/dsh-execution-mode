@@ -1,3 +1,22 @@
+# dsh-execution-mode v0.2.8 测试报告
+
+日期：2026-12-07 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
+
+## 1. 自动化验证
+
+| 检查 | 结果 |
+| --- | --- |
+| `npm test` | **96 tests：90 passed / 6 skipped / 0 failed** |
+| `git diff --check` | 通过（Git 仅提示工作树行尾将规范化为 CRLF） |
+| 真实客户端 WCU UIA/前台交互 | 未执行；不作通过声明 |
+| DSH/Host 重载、重启或热更新 | 未执行 |
+
+六项 skip 是环境相关的 UI/React/semver 检查；不计入通过数。`npm test` 已改为 Node 测试文件 glob，以支持 Windows 路径。回归覆盖四类风险、MCP/app_call 身份分类、WCU 当前 PID/profile 探测、`Start-Process`、无弹窗拒绝、单次授权、派发前取消/信号恢复与 `tools/result` 最终结果诊断；既有模式、场景保护、自主/汇报及客户端注册测试保持。
+
+本轮未验证真实客户端 WCU UIA/前台操作；运行中的 DSH/Host 未关闭、重启、刷新或重载，Yu-tao-Li 服务未重启。下方 v0.2.7 报告仅为历史记录。
+
+---
+
 # dsh-execution-mode v0.2.7 测试报告
 
 日期：2026-12-06 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`

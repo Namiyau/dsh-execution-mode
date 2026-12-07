@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.8 — 2026-12-07
+
+> 已完成实现与自动化验证；未进行真实客户端 WCU UIA/前台操作验证，也未重载或重启 DSH/Host。
+
+### 风险分类与授权边界
+
+- 风险统一为 `background` / `conditional` / `foreground` / `unknown`。未知 MCP 按工具/Schema 身份 fail closed，不扫描任意参数字符串；`app_call` 仅按目标工具身份分类。
+- WCU 每次读取当前进程 PID 与 profile 的路由设置；区分严格后台与 quiet 模式下可能回退前台的条件风险。`Start-Process` 检查嵌套 PowerShell 子命令；`browser_evaluate` 可能弹出窗口/对话框的代码归为 conditional。
+- `conditional` / `unknown` 不弹出许可窗口并拒绝。显式用户许可仅适用于一个具体工具调用；派发前取消不会调用下游执行体。`execution_mode` 仅保留 `status`，移除 `request_foreground`。
+- 原生 app/page 授权保持独立。`tools/result` 记录归一化后的最终结果；仅在元数据字段明确提供时报告 `actualChannel`，否则为 `unreported`。诊断不记录窗口标题或易碰撞 ID。
+
+### 范围与验证
+
+- 不改变既有执行模式名称、UI 按钮/样式、场景保护、自主模式或汇报模式。
+- 自动化测试 96 项中 90 通过、6 跳过、0 失败；未做真实客户端 WCU UIA/前台验证，本轮未重载或重启 DSH/Host。
+
 ## 0.2.7 — 2026-12-06
 
 ### 与 Yu-tao-Li 电脑操控插件兼容

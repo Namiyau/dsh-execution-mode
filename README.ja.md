@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.8-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7">ダウンロード</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.8">ダウンロード</a> ·
   <a href="docs/technical.ja.md">技術ドキュメント</a> ·
   <a href="CHANGELOG.md">変更履歴</a> ·
   <a href="TEST-REPORT.md">テストレポート</a> ·
@@ -30,6 +30,16 @@
 </p>
 
 ---
+
+## v0.2.8
+
+> 2026-12-07：実装を完了し、自動テストは 96 件中 90 件成功、6 件スキップ、失敗 0 件です。実クライアントでの WCU UIA/前面操作は未検証です。DSH/Host の再読込・再起動は行っていません。
+
+- リスクを `background` / `conditional` / `foreground` / `unknown` に分類します。不明な MCP 対象はツール/Schema の識別情報で fail closed とし、任意の引数文字列は走査しません。`app_call` は対象ツールの識別情報で分類します。
+- WCU は各チェックで現在のプロセス PID/profile の経路設定を読み取ります。PowerShell の入れ子起動も検査し、ウィンドウやダイアログを開く可能性がある `browser_evaluate` は conditional に分類します。
+- `conditional` / `unknown` は許可ポップアップなしで拒否します。明示的な許可は具体的なツール呼び出し 1 件だけに適用し、ディスパッチ前のキャンセルでは下流の実行本体を呼びません。`execution_mode` は `status` のみとし、`request_foreground` を削除します。
+- `tools/result` は正規化済みの最終結果を記録します。`actualChannel` はメタデータフィールドで明示された場合だけ報告し、それ以外は `unreported` です。診断からウィンドウタイトルと衝突しやすい ID を除外し、app/page のネイティブ承認は独立させます。
+- 既存のモード名、UI ボタン/スタイル、シーン保護、自律/報告モードは変更していません。[テストレポート](TEST-REPORT.md)を参照してください。実クライアントでの WCU UIA/前面操作は未検証で、DSH/Host の再読込・再起動も行っていません。
 
 ## 正直な話
 

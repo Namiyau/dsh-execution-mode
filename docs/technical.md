@@ -1,6 +1,23 @@
 # dsh-execution-mode 技术说明
 
-> 对应版本 `0.2.7`。本文只讲实现与边界，用户向介绍见 [README](../README.md)。
+> v0.2.8 已实现并完成自动化验证；以下说明本版本行为。其余编号章节为 v0.2.7 历史说明。用户向介绍见 [README](../README.md)。
+
+## v0.2.8：风险、授权与结果
+
+| 风险 | 含义 | 门控 |
+| --- | --- | --- |
+| `background` | 严格后台，不会回退到真实前台 | 按后台调用处理 |
+| `conditional` | 可能因工具/工作方式回退到前台（如 quiet 回退） | 拒绝，不弹许可窗 |
+| `foreground` | 有明确前台影响 | 按现有执行方式与许可规则处理 |
+| `unknown` | 目标或通道无法可靠判定 | fail closed：拒绝，不弹许可窗 |
+
+- MCP 目标依据工具/Schema 身份分类；未知目标 fail closed。不得扫描任意参数字符串来推断工具风险。
+- `app_call` 使用目标 MCP/CLI 工具身份分类，不使用自由文本 `arguments` 作目标识别。
+- WCU 每次读取当前进程 PID 与 profile 的路由设置；严格后台与 quiet 模式下可能回退前台的操作分别归入 `background` 与 `conditional`。`Start-Process` 检查嵌套 PowerShell 子命令；`browser_evaluate` 可能开窗/弹出对话框的代码归为 `conditional`。
+- 显式用户许可只覆盖一个具体工具调用，不延伸到其他调用。派发前取消使用 Host 规范取消路径，不进入下游执行体；`execution_mode` 工具仅保留 `status`，移除 `request_foreground`。
+- `tools/result` 记录归一化后的最终结果。只有元数据字段明确提供通道时才设置 `actualChannel`；否则记录 `unreported`。诊断不记录窗口标题或易碰撞 ID。
+- app/page 原生授权仍由对应工具单独执行。既有模式名称、UI 按钮/样式、场景保护、自主/汇报模式不变。
+- 自动化测试：96 项中 90 通过、6 跳过、0 失败。未验证真实客户端 WCU UIA/前台操作；本轮未重载或重启 DSH/Host。
 
 ## 1. 架构总览
 

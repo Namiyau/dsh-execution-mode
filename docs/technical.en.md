@@ -1,6 +1,23 @@
 # dsh-execution-mode — Technical Notes
 
-> Version `0.2.7`. This document covers implementation and boundaries; see the [README](../README.en.md) for the user-facing introduction.
+> v0.2.8 is implemented and automated checks are complete. The numbered sections that follow describe v0.2.7 history. See the [README](../README.en.md) for the user-facing introduction.
+
+## v0.2.8: risk, authorization and outcomes
+
+| Risk | Meaning | Gate |
+| --- | --- | --- |
+| `background` | Strict background; no fallback to the real foreground | Handle as a background call |
+| `conditional` | May fall back to the foreground because of tool/work-mode behavior (for example, quiet fallback) | Deny without a permission popup |
+| `foreground` | Clear foreground impact | Apply the existing execution-mode and permission rules |
+| `unknown` | Target or channel cannot be reliably identified | Fail closed: deny without a permission popup |
+
+- Classify MCP targets by tool/schema identity; unknown targets fail closed. Do not scan arbitrary argument strings to infer risk.
+- Classify `app_call` by the target MCP/CLI tool identity, not free-form `arguments`.
+- WCU reads route settings for the current process PID/profile on each check. Strict-background calls and calls that may fall back under quiet mode map to `background` and `conditional`, respectively. Inspect nested PowerShell launch arguments; classify `browser_evaluate` code that may open windows/dialogs as `conditional`.
+- Explicit user approval covers one concrete tool call only; it does not extend to other calls. Pre-dispatch cancellation uses the Host canonical cancellation path and does not enter the downstream body. `execution_mode` retains `status` only; `request_foreground` is removed.
+- `tools/result` records the normalized final outcome. Set `actualChannel` only when a metadata field explicitly supplies it; otherwise record `unreported`. Diagnostics omit window titles and collision-prone IDs.
+- Native app/page authorization remains with the corresponding tool. Existing mode names, UI buttons/styles, scene protection, autonomy and reporting remain unchanged.
+- Automated tests: 90 passed, 6 skipped, 0 failed (96 total). Real-client WCU UIA/foreground interaction was not verified; DSH/Host was not reloaded or restarted.
 
 ## 1. Architecture
 

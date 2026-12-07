@@ -1,9 +1,9 @@
 /**
- * dsh-execution-mode — Host half (v0.1.3).
+ * dsh-execution-mode — Host half (v0.2.8).
  *
  * Per-session execution mode, a five-level activity model with a 10-second
- * input-frequency window, parameter-based tool-risk classification, an
- * explicit-vs-automatic foreground grant, live parent-mode propagation, a
+ * input-frequency window, four-way parameter-based tool-risk classification,
+ * single-call explicit approval, live parent-mode propagation, a
  * foreground mutex, and a local Host RPC for the composer selector and the
  * settings page.
  *
@@ -12,6 +12,7 @@
  * `@deepseek-ai/*` from the workspace.
  */
 
+import { createHash } from 'node:crypto'
 import {
   ACTIVITY_LEVELS,
   AUTONOMY_IDS,
@@ -147,7 +148,7 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  function releaseReservation(callId, reason) {
+  function releaseReservation(callId, reason, detail = '') {
     const reservation = foregroundReservations.get(callId)
     if (!reservation) return
     foregroundReservations.delete(callId)
@@ -155,14 +156,14 @@ export function apply(ctx, config = {}) {
     if (reason === 'not-dispatched') {
       store.log({
         decision: 'allowed-not-dispatched', session: shortId(reservation.sessionId),
-        tool: reservation.tool, reason: 'reservation-expired',
+        tool: reservation.tool, call: callId, reason: detail || 'reservation-expired',
       })
     }
   }
 
   function releaseReservationsForSession(sessionId, reason) {
     for (const [callId, reservation] of [...foregroundReservations]) {
-      if (reservation.sessionId === sessionId) releaseReservation(callId, reason)
+      if (reservation.sessionId === sessionId) releaseReservation(callId, 'not-dispatched', reason)
     }
   }
 
@@ -545,13 +546,6 @@ export function apply(ctx, config = {}) {
     if (typeof lease.expiry.unref === 'function') lease.expiry.unref()
   }
 
-  function touchLease(sessionId) {
-    const lease = leases.get(sessionId)
-    if (!lease) return
-    lease.expiresAt = Date.now() + settings().leaseMs
-    scheduleLeaseExpiry(sessionId, lease)
-  }
-
   function grantLease(sessionId, mode, kind, reason) {
     if (typeof sessionId !== 'string' || sessionId.length === 0) return
     revokeLease(sessionId, 'regrant')
@@ -672,16 +666,8 @@ export function apply(ctx, config = {}) {
   }
 
   function askForeground(exec, options) {
-    const { mode, activity, risk, expectedRevision, backgroundAlternative, backgroundBlockedReason, requireReason = false, channel, fallback, wincuMode } = options
-    const reasonText = typeof options.reason === 'string' ? options.reason.trim() : ''
+    const { mode, activity, risk, evidence, expectedRevision, channel, fallback, wincuMode } = options
     const sessionId = exec.agent?.session?.id
-    if (requireReason && reasonText.length < 8) {
-      return Promise.resolve({
-        allowed: false,
-        missingReason: true,
-        message: '缺少具体的申请原因。请先评估后台替代方案，确认确实需要前台后，带上具体操作、原因和已尝试的后台方案再申请；不要直接让用户做选择。',
-      })
-    }
     const questions = ctx.get('userQuestions')
     if (typeof questions?.ask !== 'function') {
       return Promise.resolve({
@@ -695,9 +681,17 @@ export function apply(ctx, config = {}) {
       const staleAnswer = () => ({
         allowed: false,
         stale: true,
+        cancelled: true,
         reason: 'mode-changed',
         message: '执行模式已切换，本次前台确认已失效；请按最新模式重新评估，不要复用旧确认。',
       })
+      const cancellationAnswer = () => {
+        if (revisionForSessionId(sessionId) !== token) return staleAnswer()
+        if (!controller.signal.aborted) return null
+        const raw = controller.signal.reason?.message
+        const reason = typeof raw === 'string' && /^[a-z0-9:_-]{1,80}$/iu.test(raw) ? raw : 'caller-cancelled'
+        return { allowed: false, cancelled: true, reason, message: '本次前台确认已取消；没有派发该工具调用。' }
+      }
       const controller = new AbortController()
       const original = exec.signal
       const onAbort = () => controller.abort(original.reason)
@@ -709,31 +703,30 @@ export function apply(ctx, config = {}) {
         set.add(entry)
         pendingAsks.set(sessionId, set)
       }
-      const stale = () => revisionForSessionId(sessionId) !== token || controller.signal.aborted
       try {
-        if (stale()) return staleAnswer()
+        const beforeAskCancel = cancellationAnswer()
+        if (beforeAskCancel) return beforeAskCancel
         const lines = [
-          '任务：当前会话 ' + shortId(sessionId) + '（本任务内有效）',
-          '原因：' + (reasonText.length > 0 ? reasonText : '工具需要真实前台输入；未提供更具体的原因。'),
+          '会话：' + shortId(sessionId),
           '工具：' + describeToolCall(exec.name, exec.arguments),
-          '判断：' + (risk === 'foreground' ? '已确认需要真实前台输入' : '无法确认是否占用前台'),
-          '执行通道：' + (channel || 'desktop') + '；前台回退：' + (fallback === 'possible' ? '可能自动回退前台' : fallback === 'unknown' ? '无法确认' : '明确禁止前台回退') + '；Yu-tao-Li 工作方式：' + (wincuMode || 'unknown'),
-          '确认来源：Execution Mode（Yu-tao-Li 的页面、文件、连接授权仍独立生效）',
-          '后台替代：' + (backgroundAlternative || '未提供；请先评估后台方案。'),
+          '判断：已确认该调用会占用真实前台',
+          '分类依据：' + (evidence || 'explicit-foreground-route'),
+          '执行通道：' + (channel || 'desktop') + '；前台回退：' + (fallback === 'possible' ? '可能自动回退前台' : '明确不会自动回退') + '；Yu-tao-Li 工作方式：' + (wincuMode || 'unknown'),
+          '确认来源：Execution Mode（网页/API 授权与本机前台占用仍独立生效）',
+          '后台替代：未提供；拒绝时将改用严格后台方案或跳过。',
+          '当前前台：' + (activity?.process || '未知') + '；场景：' + sceneLabelOf(activity) + '；依据：' + (activity?.evidence || '无'),
+          '许可范围：只对当前这一次工具调用有效；不会复用于后续调用、会话或子代理。',
         ]
-        if (backgroundBlockedReason) lines.push('无法后台的原因：' + backgroundBlockedReason)
-        lines.push('当前前台：' + (activity?.process || '未知') + '；场景：' + sceneLabelOf(activity) + '；依据：' + (activity?.evidence || '无'))
-        lines.push('许可范围：当前任务内有效；任务结束或切换执行方式后失效。')
         let answer
         try {
           answer = await questions.ask({
             questions: [{
               id: 'execution-mode-foreground',
               header: '前台操作确认',
-              question: '执行模式「' + MODES[mode].zh + '」需要执行可能占用前台的操作。\n' + lines.join('\n') + '\n是否允许本次前台操作？',
+              question: '执行模式「' + MODES[mode].zh + '」的这一次工具调用会占用真实前台。\n' + lines.join('\n') + '\n是否允许当前这一次调用？',
               options: [
-                { label: '允许本次前台操作', description: '当前任务内有效；任务结束、取消或切换模式后失效。' },
-                { label: '继续后台尝试', description: '记录本任务的拒绝；后续前台申请不再弹窗，改用后台方案。' },
+                { label: '允许本次调用', description: '仅当前这一次工具调用；后续调用须独立判断。' },
+                { label: '继续后台尝试', description: '记录本任务的拒绝；后续前台调用不再弹窗，改用后台方案。' },
                 { label: '跳过该部分操作', description: '记录跳过决定；不重复尝试相同操作，并在最终交付时说明。' },
               ],
               multiSelect: false,
@@ -742,14 +735,16 @@ export function apply(ctx, config = {}) {
             signal: controller.signal,
           })
         } catch (error) {
-          if (stale()) return staleAnswer()
+          const caughtCancel = cancellationAnswer()
+          if (caughtCancel) return caughtCancel
           return {
             allowed: false,
             reason: 'error',
             message: '前台确认失败：' + (error instanceof Error ? error.message : String(error)) + '；按保守策略拒绝。',
           }
         }
-        if (stale()) return staleAnswer()
+        const afterAskCancel = cancellationAnswer()
+        if (afterAskCancel) return afterAskCancel
         const selected = answer?.answers?.[0]?.selected ?? []
         const choice = typeof selected[0] === 'string' ? selected[0] : ''
         if (choice.startsWith('允许')) return { allowed: true, choice }
@@ -821,24 +816,12 @@ export function apply(ctx, config = {}) {
     const level = activity?.level ?? 'unknown'
     const scene = activity?.scene ?? null
 
-    const staleDeny = () => denyResult(
-      mode, cls, activity,
-      '执行模式已切换，本次排队的前台操作已失效；请按最新模式重新评估，旧确认不会重新授予权限。',
-      'stale',
-    )
+    const staleDeny = () => ({
+      ...denyResult(mode, cls, activity, '执行模式已切换，本次排队的前台操作已取消；请按最新模式重新评估，旧确认不会重新授予权限。', 'mode-changed'),
+      cancelled: true,
+    })
 
     const lease = activeLease(sessionId)
-    if (lease?.kind === 'explicit') {
-      if (occupiedByOther(sessionId)) {
-        return denyResult(mode, cls, activity, '另一个受管会话正在使用真实前台；请稍后重试或改用后台方案。', 'lease-busy')
-      }
-      if (!(await ensureNotBusy(sessionId, settings().mutexWaitMs))) {
-        return denyResult(mode, cls, activity, '当前会话已有前台动作正在执行；请等待它结束后再试。', 'busy-same-session')
-      }
-      if (revisionForSessionId(sessionId) !== initialRevision) return staleDeny()
-      touchLease(sessionId)
-      return allowResult(exec, mode, cls, activity, 'explicit', purpose, 'user-grant')
-    }
 
     // Wait for another session outside the decision mutex; never hold the mutex
     // while a foreground action or a user answer is pending.
@@ -899,21 +882,19 @@ export function apply(ctx, config = {}) {
       mode,
       activity,
       risk: cls.risk,
+      evidence: cls.evidence,
       expectedRevision: initialRevision,
-      reason: context.reason,
-      backgroundAlternative: context.backgroundAlternative,
-      backgroundBlockedReason: context.backgroundBlockedReason,
-      requireReason: context.requireReason === true,
       channel: cls.channel,
       fallback: cls.fallback,
       wincuMode: wincu.info().workMode,
     })
     if (answer.stale) {
-      store.log({
-        decision: 'stale-confirmation', session: shortId(sessionId), tool: exec.name,
-        risk: cls.risk, reason: answer.reason ?? 'mode-changed', purpose,
-      })
+      store.log({ decision: 'stale-confirmation', session: shortId(sessionId), tool: exec.name, risk: cls.risk, reason: answer.reason ?? 'mode-changed', purpose })
       return staleDeny()
+    }
+    if (answer.cancelled) {
+      store.log({ decision: 'confirmation-cancelled', session: shortId(sessionId), tool: exec.name, risk: cls.risk, reason: answer.reason ?? 'caller-cancelled', purpose })
+      return { ...denyResult(mode, cls, activity, answer.message ?? '本次前台确认已取消；没有派发该工具调用。', answer.reason ?? 'caller-cancelled'), cancelled: true }
     }
     if (answer.missingReason) {
       store.log({ decision: 'missing-reason', session: shortId(sessionId), tool: exec.name, purpose })
@@ -923,9 +904,9 @@ export function apply(ctx, config = {}) {
       const applied = await withDecisionMutex(sessionId, async () => {
         if (revisionForSessionId(sessionId) !== initialRevision) return { stale: true }
         if (occupiedByOther(sessionId)) return { busy: true }
-        grantLease(sessionId, mode, 'explicit', 'user-approved:' + first.reason)
         return {
-          result: allowResult(exec, mode, cls, activity, 'explicit', purpose, first.reason, 'user-allowed'),
+          // Record the user's decision on this call only; never persist it as a lease.
+          result: allowResult(exec, mode, cls, activity, 'explicit-once', purpose, first.reason, 'user-allowed'),
         }
       })
       if (!applied) return denyResult(mode, cls, activity, '另一个受管会话正在进入前台执行，请稍后重试或改用后台方案。', 'busy')
@@ -963,6 +944,8 @@ export function apply(ctx, config = {}) {
       scene: activity?.scene ?? null,
       level: activity?.level ?? null,
       purpose,
+      dispatchStarted: false,
+      abortReason: null,
     })
     if (typeof sessionId === 'string') reserveForeground(exec, sessionId, rootId, cls, mode)
     store.log({
@@ -983,7 +966,7 @@ export function apply(ctx, config = {}) {
       activity,
       denial: {
         reason: message,
-        info: { name: 'ExecutionModeBlocked', code: DENY_CODE, detail },
+        info: { name: 'ExecutionModeBlocked', code: DENY_CODE, reason: detail },
       },
     }
   }
@@ -995,9 +978,21 @@ export function apply(ctx, config = {}) {
     if (cls.risk === 'background') {
       // Keep the ring useful: log GUI-family background reads, not every read.
       if (cls.evidence !== 'not-gui' && cls.evidence !== 'mcp:api-no-desktop-params') {
-        store.log({ decision: 'background', session: shortId(exec.agent?.session?.id), tool: exec.name, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '', wincu: wincu.info().workMode, purpose, source: 'execution-mode' })
+        store.log({ decision: 'background', session: shortId(exec.agent?.session?.id), tool: exec.name, risk: cls.risk, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '', wincu: wincu.info().workMode, purpose, source: 'execution-mode' })
       }
       return { allow: true, mode, cls, activity: null }
+    }
+    if (cls.risk === 'conditional' || cls.risk === 'unknown') {
+      const detail = cls.risk === 'conditional' ? 'conditional-risk-blocked' : 'unknown-risk-verify'
+      const message = cls.risk === 'conditional'
+        ? `该工具调用可能自动回退到前台（${cls.evidence}），已在派发前阻止且不会弹出前台授权窗。请改用严格后台参数或核实调用 schema。`
+        : `无法确认该工具的目标 schema 或执行通道（${cls.evidence}），已在派发前阻止且不会弹出前台授权窗。请先核实 schema 或改用明确的后台通道。`
+      store.log({ decision: 'risk-blocked', session: shortId(exec.agent?.session?.id), tool: exec.name, call: exec.callId, risk: cls.risk, evidence: cls.evidence, channel: cls.channel ?? '', fallback: cls.fallback ?? '', wincu: wincu.info().workMode, reason: detail, purpose, source: 'execution-mode' })
+      return denyResult(mode, cls, null, message, detail)
+    }
+    if (cls.risk !== 'foreground') {
+      store.log({ decision: 'risk-blocked', session: shortId(exec.agent?.session?.id), tool: exec.name, call: exec.callId, risk: 'unknown', evidence: cls.evidence, reason: 'unrecognized-risk-class', purpose, source: 'execution-mode' })
+      return denyResult(mode, cls, null, '无法确认该工具风险分类，按保守策略拒绝且不弹出授权窗。', 'unknown-risk-verify')
     }
     return evaluateForeground(exec, mode, cls, purpose)
   }
@@ -1045,8 +1040,10 @@ export function apply(ctx, config = {}) {
     try {
       const result = await gate(exec)
       if (result.allow) return next()
+      if (result.cancelled) return { kind: 'cancel' }
       return { kind: 'deny', reason: result.denial.reason, info: result.denial.info }
     } catch (error) {
+      if (exec.signal?.aborted) return { kind: 'cancel' }
       const mode = modeOfAgent(exec.agent)
       store.log({ decision: 'gate-error', mode, session: shortId(exec.agent?.session?.id), tool: exec.name, reason: safeError(error) })
       if (mode === 'force-background') {
@@ -1059,11 +1056,15 @@ export function apply(ctx, config = {}) {
       if (mode === 'smart') {
         return {
           kind: 'deny',
-          reason: '智能模式：无法确认该调用的前台风险（检测失败）。请先核实执行通道并寻找后台替代；无法确认时跳过非关键操作，不要反复询问用户。',
-          info: { name: 'ExecutionModeBlocked', code: DENY_CODE, detail: 'detection-failed' },
+          reason: '智能模式：无法确认该调用的前台风险（分类失败）。已在派发前阻止且不会弹窗；请核实工具 schema 并寻找后台替代。',
+          info: { name: 'ExecutionModeBlocked', code: DENY_CODE, reason: 'risk-classification-failed' },
         }
       }
-      return next()
+      return {
+        kind: 'deny',
+        reason: '无法确认该调用的前台风险（分类失败）。已在派发前阻止且不会弹窗；请核实工具 schema 并改用明确后台通道。',
+        info: { name: 'ExecutionModeBlocked', code: DENY_CODE, reason: 'risk-classification-failed' },
+      }
     }
   })
 
@@ -1092,8 +1093,8 @@ export function apply(ctx, config = {}) {
     }
   })
 
-  // 4. Around dispatch: serialize same-session foreground work and expose a
-  // cooperatively-cancellable signal for automatic Smart grants.
+  // 4. Around dispatch: revalidate the one-call permit, restore the caller's
+  // signal, and let tools/result observe the final normalized Host outcome.
   ctx.on('tools/execute', async (exec, next) => {
     const pending = pendingCalls.get(exec.callId)
     if (!pending) return next()
@@ -1101,29 +1102,34 @@ export function apply(ctx, config = {}) {
     let controller = null
     let original = null
     let onAbort = null
-    let outcome = 'call-completed'
+    let onControllerAbort = null
+    let dispatched = false
     try {
       if (pending.abortable) {
         controller = new AbortController()
         original = exec.signal
-        onAbort = () => controller.abort(original.reason)
-        if (original?.aborted) controller.abort(original.reason)
+        onAbort = () => {
+          pending.abortReason ??= 'caller-cancelled'
+          if (!controller.signal.aborted) controller.abort(new Error('caller-cancelled'))
+        }
+        onControllerAbort = () => {
+          const reason = controller.signal.reason?.message
+          pending.abortReason ??= typeof reason === 'string' && /^[a-z0-9:_-]{1,80}$/iu.test(reason) ? reason : 'aborted'
+        }
+        controller.signal.addEventListener('abort', onControllerAbort, { once: true })
+        if (original?.aborted) onAbort()
         else original?.addEventListener?.('abort', onAbort, { once: true })
-        // Install the cancellable signal before any async recheck so a mode
-        // switch or task end can abort the call while it is being verified.
+        // Install the cancellable signal before rechecks; caller cancellation,
+        // mode changes, and task end can stop dispatch while validation runs.
         exec.signal = controller.signal
         const set = foregroundControllers.get(pending.sessionId) ?? new Set()
         set.add(controller)
         foregroundControllers.set(pending.sessionId, set)
         const abortWith = (reason) => {
+          pending.abortReason ??= reason
           if (!controller.signal.aborted) controller.abort(new Error(reason))
-          store.log({
-            decision: 'dispatch-blocked', session: shortId(pending.sessionId),
-            tool: exec.name, reason, purpose: pending.purpose,
-          })
+          store.log({ decision: 'dispatch-blocked', session: shortId(pending.sessionId), tool: exec.name, call: exec.callId, reason, purpose: pending.purpose })
         }
-        // Recheck the latest state immediately before dispatch: a stale grant,
-        // a task denial or another session's occupancy must not go through.
         if (taskDenialFor(pending.sessionId)) abortWith('task-denied')
         if (pending.revision !== revisionForSessionId(pending.sessionId)) abortWith('mode-changed')
         if (occupiedByOther(pending.sessionId)) abortWith('lease-busy')
@@ -1132,43 +1138,34 @@ export function apply(ctx, config = {}) {
             const fresh = (await activityNow({ fresh: true, sessionId: pending.sessionId })).activity
             if (fresh.protected) abortWith('protected-scene:' + (fresh.scene ?? 'unknown'))
             else if (fresh.level === 'unknown') abortWith('detection-unavailable')
-            else if (settings().smartNormalPolicy === 'protect' && (fresh.level === 'active' || fresh.level === 'high')) {
-              abortWith('normal-activity-protect')
-            }
+            else if (settings().smartNormalPolicy === 'protect' && (fresh.level === 'active' || fresh.level === 'high')) abortWith('normal-activity-protect')
           } catch {
-            // A failed recheck does not invent a foreground risk; the original
-            // decision already handled an unavailable probe.
+            // Initial risk and activity checks have already passed; do not claim
+            // that the action was dispatched based on an unavailable recheck.
           }
         }
         if (!controller.signal.aborted) {
-          // Re-check after the async probe: another session may have reserved or
-          // dispatched while this call was verifying the scene.
           if (taskDenialFor(pending.sessionId)) abortWith('task-denied')
+          else if (pending.revision !== revisionForSessionId(pending.sessionId)) abortWith('mode-changed')
           else if (occupiedByOther(pending.sessionId)) abortWith('lease-busy')
         }
-        if (!controller.signal.aborted) {
-          // Track the simulated input during the actual dispatch lifecycle, not
-          // only when the permission was granted.
-          markAgentInput(tracker, cachedActivity?.sample, Date.now(), pending.sessionId)
-        }
+        if (!controller.signal.aborted) markAgentInput(tracker, cachedActivity?.sample, Date.now(), pending.sessionId)
+      }
+
+      if (controller?.signal.aborted) {
+        pending.dispatchStarted = false
+        store.log({ decision: 'allowed-not-dispatched', session: shortId(pending.sessionId), tool: exec.name, call: exec.callId, reason: pending.abortReason ?? 'cancelled-before-dispatch' })
+        return cancelledToolResult(pending.abortReason ?? 'cancelled-before-dispatch')
       }
       if (pending.sessionId) beginOccupancy(exec, pending)
-      const result = await next()
-      if (result?.isError === true) outcome = 'call-failed'
-      return result
-    } catch (error) {
-      outcome = 'call-failed'
-      throw error
+      pending.dispatchStarted = true
+      dispatched = true
+      store.log({ decision: 'dispatch-started', session: shortId(pending.sessionId), tool: exec.name, call: exec.callId, risk: pending.risk, evidence: pending.evidence, channel: pending.channel ?? '', fallback: pending.fallback ?? '', purpose: pending.purpose })
+      return await next()
     } finally {
-      if (controller?.signal.aborted === true) outcome = 'call-aborted'
-      store.log({
-        decision: outcome, session: shortId(pending.sessionId), tool: exec.name, call: exec.callId,
-        risk: pending.risk, evidence: pending.evidence, channel: pending.channel ?? '',
-        fallback: pending.fallback ?? '', wincu: pending.wincuMode ?? '',
-        grant: pending.kind ?? '', scene: pending.scene ?? '', activity: pending.level ?? null, purpose: pending.purpose,
-      })
       endOccupancy(pending.sessionId, exec.callId)
-      releaseReservation(exec.callId, 'dispatched')
+      if (dispatched) releaseReservation(exec.callId, 'dispatched')
+      else releaseReservation(exec.callId, 'not-dispatched', pending.abortReason ?? 'cancelled-before-dispatch')
       if (controller !== null) {
         const set = foregroundControllers.get(pending.sessionId)
         if (set) {
@@ -1176,19 +1173,32 @@ export function apply(ctx, config = {}) {
           if (set.size === 0) foregroundControllers.delete(pending.sessionId)
         }
         if (original && onAbort) original.removeEventListener?.('abort', onAbort)
+        controller.signal.removeEventListener('abort', onControllerAbort)
+        exec.signal = original
         endAgentInput(tracker, pending.sessionId)
       }
       if (pending.sessionId) busySessions.delete(pending.sessionId)
-      pendingCalls.delete(exec.callId)
     }
   })
 
   ctx.on('tools/result', (exec, result) => {
     const pending = pendingCalls.get(exec.callId)
-    if (pending) {
-      releaseReservation(exec.callId, 'result')
-      endOccupancy(pending.sessionId, exec.callId)
-    }
+    if (!pending) return
+    releaseReservation(exec.callId, 'result')
+    endOccupancy(pending.sessionId, exec.callId)
+    const resultStatus = result && typeof result.isError === 'boolean' ? (result.isError ? 'error' : 'success') : 'unknown'
+    const resultCode = safeResultCode(result)
+    const aborted = !pending.dispatchStarted || (resultStatus === 'error' && Boolean(pending.abortReason))
+    const decision = aborted ? 'call-aborted' : resultStatus === 'error' ? 'call-failed' : resultStatus === 'success' ? 'call-completed' : 'call-result-unknown'
+    store.log({
+      decision, session: shortId(pending.sessionId), tool: exec.name, call: exec.callId,
+      risk: pending.risk, evidence: pending.evidence, channel: pending.channel ?? '',
+      actualChannel: reportedActualChannel(result), fallback: pending.fallback ?? '', wincu: pending.wincuMode ?? '',
+      grant: pending.kind ?? '', scene: pending.scene ?? '', activity: pending.level ?? null,
+      dispatchStarted: pending.dispatchStarted === true, resultStatus,
+      ...(resultCode ? { resultCode } : {}), ...(pending.abortReason ? { abortReason: pending.abortReason } : {}),
+      purpose: pending.purpose,
+    })
     pendingCalls.delete(exec.callId)
   })
 
@@ -1341,8 +1351,8 @@ export function apply(ctx, config = {}) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            state: { type: 'string', enum: ['granted', 'denied', 'not-needed'] },
-            kind: { type: 'string', enum: ['auto', 'explicit'] },
+            state: { type: 'string', enum: ['granted', 'not-needed'] },
+            kind: { type: 'string', enum: ['auto'] },
             reason: { type: 'string' },
             expiresInSeconds: { type: 'integer' },
           },
@@ -1360,20 +1370,14 @@ export function apply(ctx, config = {}) {
     ctx.tools.register({
       name: TOOL_NAME,
       description:
-        'Inspect the current session execution mode or request a temporary foreground permit before desktop work. '
-        + 'action=status returns the mode, the five-level Windows activity (idle/light/active/high/unknown), the 10-second input count and the remaining permission. '
-        + 'action=request_foreground asks when the mode requires it and returns granted or denied with guidance. '
-        + 'Call request_foreground only immediately before a concrete foreground operation, with the concrete reason and any background alternative you already evaluated. '
-        + 'Single foreground tool calls are checked automatically; call this before a multi-step desktop workflow.',
+        'Inspect the current session execution mode. action=status returns the mode, the five-level Windows activity (idle/light/active/high/unknown), the 10-second input count and any automatic mode state. '
+        + 'Foreground calls are checked automatically at dispatch; explicit approval is single-call only. Conditional fallback and unknown-schema calls are blocked without a foreground permission prompt. '
+        + 'This status tool cannot pre-authorize future work; app/page authorization and DSH safety approvals remain independent.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          action: { type: 'string', enum: ['status', 'request_foreground'], description: 'status or request_foreground' },
-          reason: { type: 'string', description: 'Why the foreground is needed, in concrete terms; shown in the confirmation.' },
-          operation: { type: 'string', description: 'The concrete operation that needs the foreground.' },
-          background_alternative: { type: 'string', description: 'A background alternative already considered, or why none works.' },
-          background_blocked_reason: { type: 'string', description: 'Why the background alternative cannot complete the work.' },
+          action: { type: 'string', enum: ['status'], description: 'status' },
         },
         required: ['action'],
       },
@@ -1382,7 +1386,6 @@ export function apply(ctx, config = {}) {
         render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
       },
       async execute(args, exec) {
-        const action = args?.action === 'request_foreground' ? 'request_foreground' : 'status'
         const mode = modeOfAgent(exec.agent)
         const autonomy = autonomyOfAgent(exec.agent)
         const reporting = reportingOfAgent(exec.agent)
@@ -1391,68 +1394,30 @@ export function apply(ctx, config = {}) {
         const reportingLabel = `${REPORT_MODES[reporting].zh} / ${REPORT_MODES[reporting].en}`
         const sessionId = exec.agent?.session?.id
 
-        if (action === 'status') {
-          const activity = samplesActivity(mode) ? publicActivity((await activityNow({ fresh: true })).activity) : null
-          const lease = activeLease(sessionId)
+        if (args?.action !== 'status') {
           return {
-            ok: true,
-            mode,
-            modeLabel,
-            autonomy,
-            autonomyLabel,
-            reporting,
-            reportingLabel,
-            ...activity !== null ? { activity } : {},
-            permission: {
-              state: lease ? 'granted' : 'not-needed',
-              ...lease ? { kind: lease.kind, expiresInSeconds: Math.max(0, Math.round((lease.expiresAt - Date.now()) / 1000)) } : {},
-            },
-            advice: adviceFor(mode, activity?.level ?? null, lease !== null),
+            ok: false, mode, modeLabel, autonomy, autonomyLabel, reporting, reportingLabel,
+            permission: { state: 'not-needed' },
+            advice: 'Execution Mode 不提供预先申请或复用前台许可。明确前台工具调用会在派发时自动检查；conditional 与 unknown 调用直接阻止且不弹窗。',
           }
         }
 
-        const result = await evaluateForeground(
-          exec,
-          mode,
-          { risk: 'foreground', evidence: 'explicit-request' },
-          'request',
-          {
-            reason: [args?.operation, args?.reason].filter((item) => typeof item === 'string' && item.trim().length > 0).join('；'),
-            backgroundAlternative: typeof args?.background_alternative === 'string' ? args.background_alternative : '',
-            backgroundBlockedReason: typeof args?.background_blocked_reason === 'string' ? args.background_blocked_reason : '',
-            requireReason: true,
-          },
-        )
-        if (result.allow) {
-          const lease = activeLease(sessionId)
-          return {
-            ok: true,
-            mode,
-            modeLabel,
-            autonomy,
-            autonomyLabel,
-            reporting,
-            reportingLabel,
-            ...result.activity ? { activity: publicActivity(result.activity) } : {},
-            permission: {
-              state: 'granted',
-              ...lease ? { kind: lease.kind, expiresInSeconds: Math.max(0, Math.round((lease.expiresAt - Date.now()) / 1000)) } : {},
-              reason: 'foreground-granted',
-            },
-            advice: '本次任务可使用前台。任务结束、取消或切换模式后许可自动失效；不要把它用于不必要的前台操作。',
-          }
-        }
+        const activity = samplesActivity(mode) ? publicActivity((await activityNow({ fresh: true })).activity) : null
+        const lease = activeLease(sessionId)
         return {
-          ok: false,
+          ok: true,
           mode,
           modeLabel,
           autonomy,
           autonomyLabel,
           reporting,
           reportingLabel,
-          ...result.activity ? { activity: publicActivity(result.activity) } : {},
-          permission: { state: 'denied', reason: result.denial?.reason ?? 'denied' },
-          advice: `${result.denial?.reason ?? '前台不允许。'} 请改用后台方案；无法后台完成的部分跳过并在最终交付中说明。`,
+          ...activity !== null ? { activity } : {},
+          permission: {
+            state: lease ? 'granted' : 'not-needed',
+            ...lease ? { kind: lease.kind, expiresInSeconds: Math.max(0, Math.round((lease.expiresAt - Date.now()) / 1000)) } : {},
+          },
+          advice: adviceFor(mode, activity?.level ?? null, lease !== null),
         }
       },
     }, {
@@ -1735,13 +1700,12 @@ export function apply(ctx, config = {}) {
   function adviceFor(mode, level, hasGrant) {
     if (mode === 'casual') return '随意模式：保持 DSH 原生行为，不额外限制工具。'
     if (mode === 'force-background') return '强制后台：不要发起前台操作；无法后台完成的部分跳过并在交付时说明。'
-    if (mode === 'foreground') return '前台模式：需要时可使用前台，不需要时仍用后台。'
-    if (mode === 'background-first') return '后台优先：确需前台时必须先取得本次许可。'
-    if (hasGrant) return '本次任务已获前台许可；自动许可会随持续活动撤销，用户明确许可在任务内保持。'
-    if (level === 'idle') return '用户空闲，可以直接使用前台。'
-    if (level === 'light') return '用户只有轻度活动（偶尔移动鼠标、查看 DSH 输出），可以直接使用前台。'
-    if (level === 'active' || level === 'high') return '用户正在持续使用电脑，先重新评估后台替代方案；确实无法替代时工具会自动询问用户。'
-    return '无法确定用户状态，按保守方式处理；先评估后台替代方案，必要时工具会询问用户。'
+    if (mode === 'foreground') return '前台模式：明确需要前台的调用可直接执行；conditional 与 unknown 调用仍会被阻止。'
+    if (mode === 'background-first') return '后台优先：只有明确前台调用会在派发前询问；一次许可仅覆盖当前调用。'
+    if (hasGrant) return '当前模式有自动前台许可；这不代表用户明确许可可复用。conditional 与 unknown 调用仍会被阻止。'
+    if (level === 'idle' || level === 'light') return '用户空闲或轻度活动；明确前台调用按受保护场景和策略设置处理，conditional 与 unknown 仍会被阻止。'
+    if (level === 'active' || level === 'high') return '用户正在持续使用电脑；明确前台调用按普通活动/受保护场景设置与自主模式处理，必要时先评估后台替代。'
+    return '无法确定用户状态；先评估后台替代。conditional 与 unknown 直接阻止且不弹窗。'
   }
 
   function warmUp() {
@@ -1834,10 +1798,33 @@ function readJsonBody(request) {
 }
 
 function shortId(id) {
-  return typeof id === 'string' ? id.slice(0, 8) : ''
+  return typeof id === 'string' ? createHash('sha256').update(id).digest('hex').slice(0, 12) : ''
 }
 
 /** Truncate unexpected error text before it reaches the diagnostics ring. */
 function safeError(error) {
   return String(error?.message ?? error).replace(/\s+/gu, ' ').slice(0, 160)
+}
+
+function safeResultCode(result) {
+  const code = result?.error?.info?.code ?? result?.error?.code
+  return typeof code === 'string' && /^[A-Z0-9_.-]{1,64}$/u.test(code) ? code : ''
+}
+
+function reportedActualChannel(result) {
+  const value = result?.executionMode?.actualChannel
+    ?? result?.metadata?.executionMode?.actualChannel
+    ?? result?.meta?.executionMode?.actualChannel
+  const allowed = new Set(['desktop', 'browser', 'vm', 'hidden', 'app-api', 'app-cli', 'api', 'uia', 'process', 'metadata', 'workflow', 'orchestration'])
+  return typeof value === 'string' && allowed.has(value) ? value : 'unreported'
+}
+
+function cancelledToolResult(reason) {
+  const detail = typeof reason === 'string' && /^[a-z0-9:_-]{1,80}$/iu.test(reason) ? reason : 'cancelled-before-dispatch'
+  const message = `Execution Mode cancelled this call before downstream dispatch (${detail}); no tool action was sent.`
+  return {
+    isError: true,
+    error: { message, info: { name: 'ExecutionModeBlocked', code: DENY_CODE, reason: detail } },
+    content: [{ type: 'text', text: message }],
+  }
 }

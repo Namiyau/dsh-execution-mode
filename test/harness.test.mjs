@@ -154,7 +154,7 @@ test('force-background: prompt, guard allow/deny and fail-closed', async (t) => 
     agent: a,
     name: 'mcp__wincu__windows_computer_use_invoke',
     arguments: { elementId: 'uia-1' },
-  }).reason, /可能占用前台/)
+  }).reason, /无法确认/)
   assert.equal(guard({
     agent: a,
     name: 'mcp__wincu__windows_computer_use_set_value',
@@ -173,6 +173,33 @@ test('force-background: prompt, guard allow/deny and fail-closed', async (t) => 
 
   const decision = await pre(registrations)(execFor(a, 'open_application', { name: 'Chrome' }), allowNext)
   assert.equal(decision.kind, 'deny')
+})
+
+test('conditional and unknown risks never ask for foreground in managed modes', async (t) => {
+  const previous = globalThis.__dshExecutionModeWincu
+  globalThis.__dshExecutionModeWincu = { desktopTarget: 'quiet', workMode: 'quiet', available: true }
+  try {
+    for (const mode of ['smart', 'background-first', 'foreground', 'force-background']) {
+      const env = setup(t, { defaultMode: mode }, { answers: [allowAnswer, allowAnswer] })
+      const a = agent('risk-' + mode)
+      for (const [name, args] of [
+        ['mcp__wincu__windows_computer_use_click', { elementId: 'uia-1' }],
+        ['mcp__unknown__window_focus', { note: 'click window' }],
+      ]) {
+        let dispatched = false
+        const decision = await pre(env.registrations)(execFor(a, name, args, mode + '-' + name), async () => {
+          dispatched = true
+          return { kind: 'allow' }
+        })
+        assert.equal(decision.kind, 'deny', mode + ' ' + name)
+        assert.equal(dispatched, false, mode + ' ' + name)
+      }
+      assert.equal(env.registrations.questions.length, 0, mode + ' must not ask on conditional/unknown risk')
+    }
+  } finally {
+    if (previous === undefined) delete globalThis.__dshExecutionModeWincu
+    else globalThis.__dshExecutionModeWincu = previous
+  }
 })
 
 test('foreground mode grants automatic permission without asking', async (t) => {
@@ -203,28 +230,29 @@ test('smart mode allows idle and light activity without questions', async (t) =>
   result(second, { ok: true })
 })
 
-test('smart mode asks on a high scene and keeps an explicit grant', async (t) => {
+test('smart mode asks per foreground call in a protected scene; explicit approval is never reused', async (t) => {
   const env = setup(t, {
     defaultMode: 'smart',
     smartProtectedPolicy: 'ask',
     monitorIntervalMs: 10000,
-  }, { sample: GAME_SAMPLE, answers: [allowAnswer] })
+  }, { sample: GAME_SAMPLE, answers: [allowAnswer, allowAnswer] })
   const a = agent('s5')
   const result = env.registrations.listeners.get('tools/result')[0]
   const first = execFor(a, 'computer', { action: 'left_click' }, 'scene-1')
   let decision = await pre(env.registrations)(first, allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(env.registrations.questions.length, 1)
-  result(first, { ok: true })
+  result(first, { isError: false, content: [] })
   const status = await env.registrations.tools[0].execute({ action: 'status' }, execFor(a, 'execution_mode', { action: 'status' }))
-  assert.equal(status.permission.kind, 'explicit')
+  assert.equal(status.permission.state, 'not-needed')
+  assert.equal(status.permission.kind, undefined)
 
-  // Still in the protected scene: an explicit user grant is not revoked.
+  // Still in the protected scene: the next call needs its own confirmation.
   const second = execFor(a, 'computer', { action: 'left_click' }, 'scene-2')
   decision = await pre(env.registrations)(second, allowNext)
   assert.deepEqual(decision, { kind: 'allow' })
-  assert.equal(env.registrations.questions.length, 1)
-  result(second, { ok: true })
+  assert.equal(env.registrations.questions.length, 2)
+  result(second, { isError: false, content: [] })
 })
 
 test('smart mode silently protects a protected scene without a popup', async (t) => {
@@ -245,7 +273,7 @@ test('smart mode silently protects a protected scene without a popup', async (t)
   assert.equal(decision.kind, 'deny')
   assert.equal(env.registrations.questions.length, 0)
   assert.match(decision.reason, /受保护场景/)
-  assert.equal(decision.info.detail, 'protected-scene:game')
+  assert.equal(decision.info.reason, 'protected-scene:game')
 })
 
 test('parent mode changes propagate live to inherited children', async (t) => {
@@ -379,7 +407,7 @@ test('live mode switch applies to the next call and the next prompt assembly', a
   assert.deepEqual(decision, { kind: 'allow' })
   const foregroundPrompt = env.registrations.sections[0].text({ session })
   assert.ok(foregroundPrompt.includes('前台'))
-  assert.ok(foregroundPrompt.includes('直接放行，不额外询问'))
+  assert.ok(foregroundPrompt.includes('明确需要前台的调用直接执行'))
   assert.ok(!foregroundPrompt.includes('## 自主模式'), 'execution section never carries autonomy')
 
   await callRoute(env.route, 'set-mode', { sessionId: 'live', mode: 'force-background' })
@@ -387,7 +415,7 @@ test('live mode switch applies to the next call and the next prompt assembly', a
   assert.equal(decision.kind, 'deny')
   const forcedPrompt = env.registrations.sections[0].text({ session })
   assert.ok(forcedPrompt.includes('强制后台'))
-  assert.ok(forcedPrompt.includes('不存在前台确认'))
+  assert.ok(forcedPrompt.includes('不请求前台许可'))
 })
 
 test('modeRevision invalidates an open confirmation and prevents an old grant', async (t) => {
@@ -415,8 +443,7 @@ test('modeRevision invalidates an open confirmation and prevents an old grant', 
 
   resolveAsk(allowAnswer)
   const decision = await pending
-  assert.equal(decision.kind, 'deny')
-  assert.match(decision.reason, /失效|重新评估/)
+  assert.equal(decision.kind, 'cancel')
   const state = await callRoute(env.route, 'state', { sessionId: 'stale' })
   assert.equal(state.result.value.permission.state, 'none')
   assert.equal(state.result.value.mode, 'force-background')
@@ -439,10 +466,46 @@ test('mode switch aborts in-flight foreground work and reports pending', async (
   assert.equal(switched.result.value.pending, true)
   assert.equal(dispatchExec.signal.aborted, true)
 
-  release({ ok: true })
+  const finalResult = { isError: false, content: [] }
+  release(finalResult)
   await running
+  env.registrations.listeners.get('tools/result')[0](call, finalResult)
   const state = await callRoute(env.route, 'state', { sessionId: 'inflight' })
   assert.equal(state.result.value.pending, false)
+  const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 50 })
+  const outcome = diagnostics.result.value.log.find((entry) => entry.call === call.callId && entry.decision === 'call-completed')
+  assert.equal(outcome.resultStatus, 'success', 'the actual final result wins when dispatch had already started')
+  assert.equal(outcome.dispatchStarted, true)
+  assert.equal(outcome.abortReason, 'mode-changed')
+})
+
+test('a stale or cancelled permit never reaches the downstream tool body', async (t) => {
+  const session = { id: 'pre-dispatch', header: { delegationDepth: 0 } }
+  const sessions = { get: (id) => (id === session.id ? session : undefined), list: () => [session] }
+  const env = setup(t, { defaultMode: 'background-first' }, { sessions, answers: [allowAnswer] })
+  const a = { session }
+  const call = execFor(a, 'computer', { action: 'left_click' }, 'pre-dispatch-1')
+  assert.deepEqual(await pre(env.registrations)(call, allowNext), { kind: 'allow' })
+
+  await callRoute(env.route, 'set-mode', { sessionId: session.id, mode: 'force-background' })
+  const execute = env.registrations.listeners.get('tools/execute')[0]
+  const original = new AbortController()
+  const dispatchExec = { ...call, signal: original.signal }
+  let dispatchCount = 0
+  const result = await execute(dispatchExec, async () => {
+    dispatchCount += 1
+    return { isError: false, content: [] }
+  })
+  assert.equal(dispatchCount, 0, 'mode change cancels before the tool body')
+  assert.equal(result.isError, true)
+  assert.equal(result.error.info.code, 'EXECUTION_MODE_FOREGROUND_BLOCKED')
+  assert.equal(dispatchExec.signal, original.signal, 'the wrapper restores the caller signal')
+  env.registrations.listeners.get('tools/result')[0](call, result)
+  const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 50 })
+  const ended = diagnostics.result.value.log.find((entry) => entry.call === call.callId && entry.decision === 'call-aborted')
+  assert.ok(ended, 'the final Host result records the pre-dispatch cancellation')
+  assert.equal(ended.resultStatus, 'error')
+  assert.equal(ended.dispatchStarted, false)
 })
 
 test('subagents inherit live and cannot switch their own mode', async (t) => {
@@ -549,8 +612,7 @@ test('a parent mode change invalidates a child confirmation', async (t) => {
   assert.equal(env.registrations.questions[0].signal.aborted, true)
   resolveAsk(allowAnswer)
   const decision = await pending
-  assert.equal(decision.kind, 'deny')
-  assert.match(decision.reason, /失效|重新评估/)
+  assert.equal(decision.kind, 'cancel')
 })
 
 test('re-selecting the same mode keeps the current grant', async (t) => {
@@ -795,13 +857,13 @@ test('a task denial blocks every later foreground tool without a second popup', 
   decision = await pre(env.registrations)(execFor(a, 'windows', { action: 'focus' }, 'deny-2'), allowNext)
   assert.equal(decision.kind, 'deny')
   assert.equal(env.registrations.questions.length, 1)
-  assert.equal(decision.info.detail, 'task-denied')
+  assert.equal(decision.info.reason, 'task-denied')
 
   // A subagent shares the root task denial and cannot re-ask.
   decision = await pre(env.registrations)(execFor({ session: child }, 'computer', { action: 'left_click' }, 'deny-child-1'), allowNext)
   assert.equal(decision.kind, 'deny')
   assert.equal(env.registrations.questions.length, 1)
-  assert.equal(decision.info.detail, 'task-denied')
+  assert.equal(decision.info.reason, 'task-denied')
 
   // Task end clears it; a fresh task may ask again.
   env.registrations.listeners.get('session/event')[0](parent, { type: 'turn/end' })
@@ -867,37 +929,45 @@ test('detection failure and unknown risk skip without repeated popups', async (t
   assert.equal(unknown.registrations.questions.length, 0)
 })
 
-test('foreground request shows reason, tool, alternative and permit scope', async (t) => {
-  const env = setup(t, { defaultMode: 'background-first' }, { answers: [backgroundAnswer] })
-  const a = agent('dialog-a')
-  const args = {
-    action: 'request_foreground',
-    operation: '点击系统打印对话框的“确定”',
-    reason: '系统打印对话框只能通过真实前台点击关闭',
-    background_alternative: '尝试过打印到文件，但驱动仍弹出前台对话框',
-    background_blocked_reason: '对话框没有可用的后台接口',
+test('proactive permission requests are removed; only a concrete foreground call asks', async (t) => {
+  const previous = globalThis.__dshExecutionModeWincu
+  globalThis.__dshExecutionModeWincu = { desktopTarget: 'quiet', workMode: 'quiet', available: true }
+  try {
+    const env = setup(t, { defaultMode: 'background-first' }, { answers: [allowAnswer] })
+    const a = agent('dialog-a')
+    const definition = env.registrations.tools[0]
+    assert.deepEqual(definition.parameters.properties.action.enum, ['status'])
+
+    const premature = { action: 'request_foreground' }
+    const status = await definition.execute(premature, execFor(a, 'execution_mode', premature, 'dialog-status'))
+    assert.equal(status.ok, false)
+    assert.match(status.advice, /不提供预先申请/)
+    assert.equal(env.registrations.questions.length, 0)
+
+    const call = execFor(a, 'mcp__wincu__windows_computer_use_launch_app', { target: 'notepad', desktop: 'current' }, 'dialog-1')
+    assert.deepEqual(await pre(env.registrations)(call, allowNext), { kind: 'allow' })
+    assert.equal(env.registrations.questions.length, 1)
+    const text = env.registrations.questions[0].questions[0].question
+    assert.match(text, /launch_app/)
+    assert.match(text, /当前这一次工具调用/)
+    assert.match(text, /分类依据/)
+    assert.match(text, /后台替代/)
+    assert.doesNotMatch(text, /当前任务内有效/)
+  } finally {
+    if (previous === undefined) delete globalThis.__dshExecutionModeWincu
+    else globalThis.__dshExecutionModeWincu = previous
   }
-  const result = await env.registrations.tools[0].execute(args, execFor(a, 'execution_mode', args, 'dialog-1'))
-  assert.equal(result.ok, false)
-  assert.equal(result.permission.state, 'denied')
-  assert.equal(env.registrations.questions.length, 1)
-  const text = env.registrations.questions[0].questions[0].question
-  assert.match(text, /打印对话框/)
-  assert.match(text, /尝试过打印到文件/)
-  assert.match(text, /对话框没有可用的后台接口/)
-  assert.match(text, /后台替代/)
-  assert.match(text, /许可范围/)
-  assert.match(text, /工具/)
 })
 
-test('diagnostics correlate risk, evidence, dispatch and result without titles', async (t) => {
+test('diagnostics correlate risk, evidence, dispatch and final result without titles', async (t) => {
   const env = setup(t, { defaultMode: 'foreground' }, { sample: { ok: true, idleMs: 1000, process: 'Code', title: 'SECRET-PRIVATE-TITLE', fullscreen: false } })
   const a = agent('diag-a')
   const call = execFor(a, 'computer', { action: 'left_click' }, 'diag-1')
   assert.deepEqual(await pre(env.registrations)(call, allowNext), { kind: 'allow' })
   const execute = env.registrations.listeners.get('tools/execute')[0]
-  await execute({ ...call, signal: new AbortController().signal }, async () => ({ ok: true }))
-  env.registrations.listeners.get('tools/result')[0](call, { ok: true })
+  const finalResult = { isError: false, content: [], value: { ok: true } }
+  await execute({ ...call, signal: new AbortController().signal }, async () => finalResult)
+  env.registrations.listeners.get('tools/result')[0](call, finalResult)
 
   const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 50 })
   assert.equal(diagnostics.result.ok, true)
@@ -909,60 +979,77 @@ test('diagnostics correlate risk, evidence, dispatch and result without titles',
   assert.ok(allow.evidence)
   assert.equal(allow.purpose, 'dispatch')
   const completed = log.find((entry) => entry.decision === 'call-completed' && entry.call === 'diag-1')
-  assert.ok(completed, 'the result is correlated to the same call')
+  assert.ok(completed, 'the final Host result is correlated to the same call')
+  assert.equal(completed.resultStatus, 'success')
+  assert.equal(completed.dispatchStarted, true)
+  assert.equal(completed.actualChannel, 'unreported', 'static prediction is not presented as observed runtime telemetry')
   assert.equal(JSON.stringify(log).includes('SECRET-PRIVATE-TITLE'), false, 'window titles are never logged')
 })
 
 test('wincu strict background calls bypass confirmation in every execution mode', async (t) => {
-  const calls = [
-    ['click', { elementId: 'uia-1', dispatch: 'background' }],
-    ['double_click', { elementId: 'uia-1', dispatch: 'background' }],
-    ['keypress', { keys: ['a'], dispatch: 'background' }],
-    ['type_text', { text: 'a', method: 'background', nativeWindowHandle: 1 }],
-    ['set_value', { elementId: 'uia-1', value: 'x', fallbackType: false }],
-    ['invoke', { elementId: 'uia-1', fallbackClick: false }],
-    ['invoke', { elementId: 'uia-1', action: 'expand' }],
-    ['close_window', { nativeWindowHandle: 1, activate: true }],
-    ['launch_app', { target: 'notepad', desktop: 'background' }],
-    ['click', { elementId: 't1:57' }],
-    ['set_value', { elementId: 'new-tab', value: 'https://example.com' }],
-    ['click', { elementId: 'b1:library-bookmarks' }],
-  ]
-  for (const mode of ['smart', 'background-first', 'force-background']) {
-    const env = setup(t, { defaultMode: mode }, { sample: { ok: true, idleMs: 120000, process: 'Code', title: 'main.js', fullscreen: false } })
-    const a = agent('wcu-' + mode)
-    for (const [index, [name, args]] of calls.entries()) {
-      const decision = await pre(env.registrations)(execFor(a, 'mcp__wincu__windows_computer_use_' + name, args, mode + '-' + index), allowNext)
-      assert.deepEqual(decision, { kind: 'allow' }, mode + ' ' + name)
+  const previous = globalThis.__dshExecutionModeWincu
+  globalThis.__dshExecutionModeWincu = { desktopTarget: 'quiet', workMode: 'quiet', available: true }
+  try {
+    const calls = [
+      ['click', { elementId: 'uia-1', dispatch: 'background' }],
+      ['double_click', { elementId: 'uia-1', dispatch: 'background' }],
+      ['keypress', { keys: ['a'], dispatch: 'background' }],
+      ['type_text', { text: 'a', method: 'background', nativeWindowHandle: 1 }],
+      ['set_value', { elementId: 'uia-1', value: 'x', fallbackType: false }],
+      ['invoke', { elementId: 'uia-1', fallbackClick: false }],
+      ['invoke', { elementId: 'uia-1', action: 'expand' }],
+      ['close_window', { nativeWindowHandle: 1, activate: true }],
+      ['launch_app', { target: 'notepad', desktop: 'background' }],
+      ['click', { elementId: 't1:57' }],
+      ['set_value', { elementId: 'new-tab', value: 'https://example.com' }],
+      ['click', { elementId: 'b1:library-bookmarks' }],
+    ]
+    for (const mode of ['smart', 'background-first', 'force-background']) {
+      const env = setup(t, { defaultMode: mode }, { sample: { ok: true, idleMs: 120000, process: 'Code', title: 'main.js', fullscreen: false } })
+      const a = agent('wcu-' + mode)
+      for (const [index, [name, args]] of calls.entries()) {
+        const decision = await pre(env.registrations)(execFor(a, 'mcp__wincu__windows_computer_use_' + name, args, mode + '-' + index), allowNext)
+        assert.deepEqual(decision, { kind: 'allow' }, mode + ' ' + name)
+      }
+      assert.equal(env.registrations.questions.length, 0, mode + ' never asks for strict background calls')
+      const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 50 })
+      const entry = diagnostics.result.value.log.find((item) => item.decision === 'background' && item.channel === 'desktop' && String(item.tool).includes('windows_computer_use_click'))
+      assert.ok(entry, 'the background decision is logged')
+      assert.equal(entry.channel, 'desktop')
+      assert.equal(entry.fallback, 'none')
+      assert.ok(['quiet', 'fast', 'hyperv', 'unknown'].includes(entry.wincu))
     }
-    assert.equal(env.registrations.questions.length, 0, mode + ' never asks for strict background calls')
-    const diagnostics = await callRoute(env.route, 'diagnostics', { limit: 50 })
-    const entry = diagnostics.result.value.log.find((item) => item.decision === 'background' && item.channel === 'desktop' && String(item.tool).includes('windows_computer_use_click'))
-    assert.ok(entry, 'the background decision is logged')
-    assert.equal(entry.channel, 'desktop')
-    assert.equal(entry.fallback, 'none')
-    assert.ok(['quiet', 'fast', 'hyperv', 'unknown'].includes(entry.wincu))
+  } finally {
+    if (previous === undefined) delete globalThis.__dshExecutionModeWincu
+    else globalThis.__dshExecutionModeWincu = previous
   }
 })
 
-test('wincu background-first upgrades are still checked by Execution Mode', async (t) => {
-  const quiet = setup(t, { defaultMode: 'background-first' }, { answers: [backgroundAnswer] })
-  let decision = await pre(quiet.registrations)(execFor(agent('wcu-upgrade'), 'mcp__wincu__windows_computer_use_click', { elementId: 'uia-1' }, 'upgrade-1'), allowNext)
-  assert.equal(decision.kind, 'deny')
-  assert.equal(quiet.registrations.questions.length, 1)
-
-  const forced = setup(t, { defaultMode: 'force-background' })
-  decision = await pre(forced.registrations)(execFor(agent('wcu-force'), 'mcp__wincu__windows_computer_use_click', { elementId: 'uia-1' }, 'force-1'), allowNext)
-  assert.equal(decision.kind, 'deny')
-  assert.equal(forced.registrations.questions.length, 0)
-
+test('wincu conditional upgrades do not ask; explicit foreground routes do', async (t) => {
   const previous = globalThis.__dshExecutionModeWincu
-  globalThis.__dshExecutionModeWincu = { desktopTarget: 'fast' }
+  globalThis.__dshExecutionModeWincu = { desktopTarget: 'quiet', workMode: 'quiet', available: true }
   try {
+    const quiet = setup(t, { defaultMode: 'background-first' }, { answers: [allowAnswer] })
+    let decision = await pre(quiet.registrations)(execFor(agent('wcu-upgrade'), 'mcp__wincu__windows_computer_use_click', { elementId: 'uia-1' }, 'upgrade-1'), allowNext)
+    assert.equal(decision.kind, 'deny')
+    assert.equal(quiet.registrations.questions.length, 0, 'conditional fallback is never escalated into a permission prompt')
+
+    decision = await pre(quiet.registrations)(execFor(agent('wcu-background'), 'mcp__wincu__windows_computer_use_click', { elementId: 'uia-1', dispatch: 'background' }, 'background-1'), allowNext)
+    assert.deepEqual(decision, { kind: 'allow' })
+    assert.equal(quiet.registrations.questions.length, 0, 'strict background is admitted')
+
+    const forced = setup(t, { defaultMode: 'force-background' })
+    decision = await pre(forced.registrations)(execFor(agent('wcu-force'), 'mcp__wincu__windows_computer_use_click', { elementId: 'uia-1', dispatch: 'foreground' }, 'force-1'), allowNext)
+    assert.equal(decision.kind, 'deny')
+    assert.equal(forced.registrations.questions.length, 0)
+
+    const fastPrevious = globalThis.__dshExecutionModeWincu
+    globalThis.__dshExecutionModeWincu = { desktopTarget: 'fast', workMode: 'fast', available: true }
     const fast = setup(t, { defaultMode: 'background-first' }, { answers: [backgroundAnswer] })
     decision = await pre(fast.registrations)(execFor(agent('wcu-fast'), 'mcp__wincu__windows_computer_use_set_value', { elementId: 'uia-1', value: 'x', fallbackType: false }, 'fast-1'), allowNext)
     assert.equal(decision.kind, 'deny')
-    assert.equal(fast.registrations.questions.length, 1, 'fast mode turns a strict UIA call into a foreground decision')
+    assert.equal(fast.registrations.questions.length, 1, 'fast mode deterministically turns the call into foreground input')
+    globalThis.__dshExecutionModeWincu = fastPrevious
   } finally {
     if (previous === undefined) delete globalThis.__dshExecutionModeWincu
     else globalThis.__dshExecutionModeWincu = previous

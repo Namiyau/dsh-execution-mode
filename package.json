@@ -1,6 +1,6 @@
 {
   "name": "dsh-execution-mode",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Execution, Autonomy & Reporting Control for DeepSeek Harness with scene-first Smart mode and Yu-tao-Li computer-use compatibility: five execution modes, four autonomy modes and two reporting modes.",
   "keywords": [
     "dsh",
@@ -22,7 +22,7 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "test": "node --test --test-force-exit test/",
+    "test": "node --test --test-force-exit test/*.test.mjs",
     "probe": "node test/probe-live.mjs"
   },
   "exports": {

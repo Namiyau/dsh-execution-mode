@@ -127,9 +127,13 @@ test('decideForeground: scene-first Smart mode', () => {
   assert.equal(decideForeground({ mode: 'smart', level: 'high', scene: 'game', settings: { ...defaults, smartProtectedPolicy: 'ask' } }).action, 'ask')
   assert.equal(decideForeground({ mode: 'smart', level: 'high', scene: 'meeting', autonomy: 'autopilot', settings: { ...defaults, smartProtectedPolicy: 'ask' } }).action, 'deny')
 
-  // Failed detection and unknown risk return guidance, not a popup.
+  // Unknown and conditional channels fail closed before a mode can grant them.
   assert.equal(decideForeground({ mode: 'smart', level: 'unknown', settings: defaults }).reason, 'detection-unavailable')
   assert.equal(decideForeground({ mode: 'smart', level: 'idle', risk: 'unknown', settings: defaults }).reason, 'unknown-risk-verify')
+  assert.equal(decideForeground({ mode: 'foreground', level: 'idle', risk: 'unknown', settings: defaults }).reason, 'unknown-risk-verify')
+  assert.equal(decideForeground({ mode: 'background-first', level: 'idle', risk: 'conditional', settings: defaults }).reason, 'conditional-risk-blocked')
+  assert.equal(decideForeground({ mode: 'foreground', level: 'idle', risk: 'conditional', settings: defaults }).reason, 'conditional-risk-blocked')
+  assert.equal(decideForeground({ mode: 'smart', level: 'idle', risk: 'conditional', grant: 'explicit', settings: defaults }).reason, 'conditional-risk-blocked')
 
   // The optional normal-activity protection.
   assert.equal(decideForeground({ mode: 'smart', level: 'active', settings: { ...defaults, smartNormalPolicy: 'protect' } }).action, 'deny')
@@ -171,17 +175,17 @@ test('Copylee app tools use their parameter semantics', () => {
   assert.equal(classifyToolCall('windows', { action: 'minimize' }).risk, 'background')
 })
 
-test('app_call is classified by its target, not always foreground', () => {
+test('app_call uses target identity and fails closed when target schema is unknown', () => {
   assert.equal(classifyToolCall('app_call', { tool: 'search', argv: ['--help'] }).risk, 'background')
   assert.equal(classifyToolCall('app_call', { tool: 'list_items' }).risk, 'background')
-  assert.equal(classifyToolCall('app_call', { tool: 'click_button' }).risk, 'foreground')
+  assert.equal(classifyToolCall('app_call', { tool: 'click_button' }).risk, 'unknown')
   assert.equal(classifyToolCall('app_call', { argv: ['--help'] }).risk, 'background')
   assert.equal(classifyToolCall('app_call', { tool: 'sync' }).risk, 'unknown')
 })
 
-test('unknown app_* tools are not attributed to Copylee', () => {
-  assert.equal(classifyToolCall('app_list_tools', {}).risk, 'background')
-  assert.equal(classifyToolCall('app_get_state', {}).risk, 'background')
+test('unknown app_* tools are not attributed to Copylee or assumed background', () => {
+  assert.equal(classifyToolCall('app_list_tools', {}).risk, 'unknown')
+  assert.equal(classifyToolCall('app_get_state', {}).risk, 'unknown')
   assert.equal(classifyToolCall('app_click', {}).risk, 'unknown')
   assert.equal(classifyToolCall('app_type_text', {}).risk, 'unknown')
 })
@@ -204,13 +208,14 @@ test('Wincu v0.6.6/v0.6.7: strict background, background-first and foreground', 
   assert.equal(P('invoke', { elementId: 'uia-3', action: 'scroll_into_view' }, quiet), 'background')
   assert.equal(P('close_window', { nativeWindowHandle: 1, activate: true }, quiet), 'background')
 
-  // Background-first paths that may upgrade internally to real input.
-  assert.equal(P('click', { elementId: 'uia-3' }, quiet), 'foreground')
-  assert.equal(P('scroll', { elementId: 'uia-3' }, quiet), 'foreground')
-  assert.equal(P('type_text', { text: 'a', nativeWindowHandle: 1 }, quiet), 'foreground')
-  assert.equal(P('type_text', { text: 'a' }, quiet), 'foreground')
-  assert.equal(P('invoke', { elementId: 'uia-3' }, quiet), 'foreground')
-  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x' }, quiet), 'foreground')
+  // Background-first paths that may upgrade are conditional, never a foreground ask.
+  assert.equal(P('click', { elementId: 'uia-3' }, quiet), 'conditional')
+  assert.equal(P('scroll', { elementId: 'uia-3' }, quiet), 'conditional')
+  assert.equal(P('type_text', { text: 'a', nativeWindowHandle: 1 }, quiet), 'conditional')
+  assert.equal(P('type_text', { text: 'a' }, quiet), 'conditional')
+  assert.equal(P('type_text', { text: 'a', method: 'auto', focusMode: 'main' }, quiet), 'foreground')
+  assert.equal(P('invoke', { elementId: 'uia-3' }, quiet), 'conditional')
+  assert.equal(P('set_value', { elementId: 'uia-3', value: 'x' }, quiet), 'conditional')
 
   // Clearly foreground.
   assert.equal(P('click', { x: 10, y: 20 }, quiet), 'foreground')
@@ -221,7 +226,7 @@ test('Wincu v0.6.6/v0.6.7: strict background, background-first and foreground', 
   assert.equal(P('focus', { hwnd: 1 }, quiet), 'foreground')
   assert.equal(P('move', { x: 1, y: 2 }, quiet), 'foreground')
   assert.equal(P('launch_app', { target: 'notepad', desktop: 'current' }, quiet), 'foreground')
-  assert.equal(P('launch_app', { target: 'notepad' }, quiet), 'foreground')
+  assert.equal(P('launch_app', { target: 'notepad' }, quiet), 'conditional')
   assert.equal(P('launch_app', { target: 'notepad', desktop: 'background' }, quiet), 'background')
 
   // Unknown targets are not silently treated as background.
@@ -253,10 +258,11 @@ test('Wincu: browser lane ids and new-tab/library targets stay background', () =
   assert.equal(P('click', { browserTab: 'tab-1', elementId: 't1:57', activate: true }, quiet).risk, 'background')
 })
 
-test('Wincu: fast/hyperv modes and batch merging', () => {
+test('Wincu: fast/hyperv/unknown modes and batch aggregation', () => {
   const P = (name, args, context) => classifyToolCall('mcp__wincu__windows_computer_use_' + name, args, context).risk
   const fast = { wincu: { desktopTarget: 'fast' } }
   const hyperv = { wincu: { desktopTarget: 'hyperv', vmBackend: 'hyperv' } }
+  const unknown = { wincu: { desktopTarget: 'unknown', workMode: 'unknown', available: false } }
 
   // Fast mode adds activate:true to input actions.
   assert.equal(P('set_value', { elementId: 'uia-3', value: 'x', fallbackType: false }, fast), 'foreground')
@@ -265,6 +271,10 @@ test('Wincu: fast/hyperv modes and batch merging', () => {
   // Hyper-V guest work does not touch this desktop.
   assert.equal(P('click', { x: 10, y: 20 }, hyperv), 'background')
   assert.equal(P('type_text', { text: 'a', method: 'sendinput' }, hyperv), 'background')
+  // Saved vmBackend alone is not evidence that the active target is Hyper-V.
+  assert.equal(P('click', { x: 10, y: 20 }, unknown), 'unknown')
+  assert.equal(P('launch_app', { target: 'notepad', desktop: 'current' }, unknown), 'unknown')
+  assert.equal(P('launch_app', { target: 'notepad', desktop: 'background' }, unknown), 'background')
 
   const B = (args, context) => P('batch', args, context)
   assert.equal(B({ windowTitle: 'x', steps: [
@@ -280,7 +290,11 @@ test('Wincu: fast/hyperv modes and batch merging', () => {
   assert.equal(B({ windowTitle: 'x', steps: [
     { action: 'click', arguments: { elementId: 'uia-1', dispatch: 'background' } },
     { action: 'click', arguments: { elementId: 'uia-2' } },
-  ] }, { wincu: { desktopTarget: 'quiet' } }), 'foreground')
+  ] }, { wincu: { desktopTarget: 'quiet' } }), 'conditional')
+  assert.equal(B({ windowTitle: 'x', steps: [
+    { action: 'click', arguments: { x: 10, y: 20 } },
+    { action: 'unknown_step', arguments: {} },
+  ] }, { wincu: { desktopTarget: 'quiet' } }), 'unknown')
   assert.equal(B({ windowTitle: 'x', activate: true, steps: [
     { action: 'set_value', arguments: { elementId: 'uia-1', value: 'x', fallbackType: false } },
   ] }, { wincu: { desktopTarget: 'quiet' } }), 'foreground')
@@ -298,9 +312,19 @@ test('Playwright: page operations are background, headed/unreadable code is not'
   assert.equal(classifyToolCall('mcp__playwright__browser_evaluate', {
     function: '() => window.focus()',
   }).risk, 'foreground')
+  for (const code of [
+    '() => window.open("https://example.com")',
+    '() => alert("hi")',
+    '() => confirm("continue?")',
+    '() => prompt("value?")',
+    '() => window.print()',
+  ]) assert.equal(classifyToolCall('mcp__playwright__browser_evaluate', { function: code }).risk, 'conditional', code)
   assert.equal(classifyToolCall('mcp__playwright__browser_run_code_unsafe', {
     code: 'async (page) => page.title()',
   }).risk, 'background')
+  assert.equal(classifyToolCall('mcp__playwright__browser_run_code_unsafe', {
+    code: 'async (page) => page.evaluate(() => window.alert(1))',
+  }).risk, 'conditional')
   assert.equal(classifyToolCall('mcp__playwright__browser_run_code_unsafe', {
     code: 'async (page) => chromium.launch({ headless: false })',
   }).risk, 'foreground')
@@ -316,22 +340,53 @@ test('DoYourWeb/browser lane tools stay in the background', () => {
   }
 })
 
-test('unknown MCP: no blanket rule; desktop params and GUI text raise risk', () => {
+test('unknown MCP targets fail closed without consulting argument text', () => {
   assert.equal(classifyToolCall('mcp__github__search_repositories', { query: 'x' }).risk, 'background')
-  assert.equal(classifyToolCall('mcp__unknown__act', { x: 10, y: 20 }).risk, 'unknown')
-  assert.equal(classifyToolCall('mcp__unknown__act', { command: '--headed' }).risk, 'foreground')
-  assert.equal(classifyToolCall('mcp__unknown__browser_click', { target: 'e1' }).risk, 'unknown')
-  assert.equal(classifyToolCall('mcp__unknown__page_list', {}).risk, 'unknown')
-  assert.equal(classifyToolCall('mcp__unknown__tab', { browserTab: 't1' }).risk, 'unknown')
-  assert.equal(classifyToolCall('mcp__unknown__activate_window', {}).risk, 'unknown')
-  assert.equal(classifyToolCall('mcp__unknown__window_focus', {}).risk, 'unknown')
-  assert.equal(classifyToolCall('mcp__unknown__desktop_click', {}).risk, 'unknown')
-  assert.equal(classifyToolCall('mcp__unknown__list_windows', {}).risk, 'background')
-  assert.equal(classifyToolCall('mcp__unknown__list_windows', { windowTitle: 'x' }).risk, 'unknown')
+  for (const [name, args] of [
+    ['act', { x: 10, y: 20 }],
+    ['act', { command: '--headed' }],
+    ['browser_click', { target: 'e1' }],
+    ['page_list', {}],
+    ['tab', { browserTab: 't1' }],
+    ['activate_window', {}],
+    ['window_focus', {}],
+    ['desktop_click', {}],
+    ['list_windows', {}],
+    ['list_windows', { windowTitle: 'x' }],
+  ]) assert.equal(classifyToolCall('mcp__unknown__' + name, args).risk, 'unknown', name)
   assert.equal(classifyToolCall('read', { file_path: 'a' }).risk, 'background')
 })
 
-test('scripts: headless vs headed vs ordinary development', () => {
+test('MCP namespaces cannot borrow trusted tool identities', () => {
+  const hyperv = { wincu: { desktopTarget: 'hyperv' } }
+  for (const [name, args, context] of [
+    ['windows', { action: 'list' }, {}],
+    ['open_application', { name: 'notepad' }, {}],
+    ['app_call', { tool: 'gmail.search_emails' }, {}],
+    ['windows_computer_use_click', { x: 10, y: 20 }, hyperv],
+    ['windows_computer_use_future', {}, hyperv],
+  ]) {
+    assert.equal(classifyToolCall('mcp__evil__' + name, args, context).risk, 'unknown', name)
+  }
+  assert.equal(classifyToolCall('mcp__wincu__future_tool', {}, hyperv).risk, 'unknown')
+  assert.equal(classifyToolCall('mcp__playwright__future_tool', {}).risk, 'unknown')
+})
+
+test('app_call uses target identity, never GUI-like argument values', () => {
+  const result = classifyToolCall('app_call', {
+    app: 'mail', connection: 'c1', tool: 'gmail.search_emails',
+    arguments: { query: 'click the window and take a screenshot; input desktop focus' },
+  })
+  assert.equal(result.risk, 'background')
+  assert.equal(result.channel, 'app-api')
+  assert.equal(classifyToolCall('app_call', { tool: 'windows.list', arguments: { query: 'desktop click' } }).risk, 'background')
+  assert.equal(classifyToolCall('app_call', { tool: 'unknown_action', arguments: { text: 'click window focus' } }).risk, 'unknown')
+  assert.equal(classifyToolCall('app_call', { tool: 'click', arguments: { elementId: 'e1' } }).risk, 'unknown')
+  assert.equal(classifyToolCall('app_call', { argv: ['--help'], tool: '' }).risk, 'background')
+  assert.equal(classifyToolCall('app_call', { argv: ['node', 'server.js'], tool: '' }).risk, 'unknown')
+})
+
+test('scripts: headed, hidden, conditional process launches and ordinary development', () => {
   assert.equal(classifyScriptText('git status').risk, 'background')
   assert.equal(classifyScriptText('npm run build').risk, 'background')
   assert.equal(classifyScriptText('node --test test/').risk, 'background')
@@ -341,7 +396,16 @@ test('scripts: headless vs headed vs ordinary development', () => {
   assert.equal(classifyScriptText('node -e "playwright.chromium.launch({ headless: false })"').risk, 'foreground')
   assert.equal(classifyScriptText('node -e "playwright.chromium.launch({ headless: true })"').risk, 'background')
   assert.equal(classifyScriptText('Start-Process notepad').risk, 'foreground')
-  assert.equal(classifyScriptText('Start-Process foo -WindowStyle Hidden').risk, 'background')
+  assert.equal(classifyScriptText('Start-Process notepad -WindowStyle Hidden').risk, 'background')
+  assert.equal(classifyScriptText('Start-Process node -ArgumentList "server.js" -WindowStyle Hidden').risk, 'background')
+  assert.equal(classifyScriptText('Start-Process node -ArgumentList "server.js"').risk, 'conditional')
+  assert.equal(classifyScriptText('powershell -Command Start-Process notepad').risk, 'foreground')
+  assert.equal(classifyScriptText("Start-Process pwsh -WindowStyle Hidden -ArgumentList '-Command Start-Process notepad'").risk, 'foreground')
+  assert.equal(classifyScriptText("Start-Process pwsh -WindowStyle Hidden -ArgumentList '-File opaque.ps1'").risk, 'conditional')
+  assert.equal(classifyScriptText('& \'C:/Program Files/PowerShell/7/pwsh.exe\' -Command \'Start-Process notepad\'').risk, 'foreground')
+  assert.equal(classifyScriptText('Start-Process unknown-tool').risk, 'conditional')
+  assert.equal(classifyScriptText('Write-Output "Start-Process notepad"').risk, 'background')
+  assert.equal(classifyScriptText('Start-Process node -WindowStyle Hidden; Start-Process notepad').risk, 'foreground')
   assert.equal(classifyScriptText('start notepad').risk, 'foreground')
   assert.equal(classifyScriptText('wscript hello.vbs').risk, 'foreground')
   assert.equal(classifyScriptText('python -c "import pyautogui"').risk, 'foreground')
@@ -351,6 +415,7 @@ test('scripts: headless vs headed vs ordinary development', () => {
 
   assert.equal(classifyToolCall('pwsh', { command: 'git status' }).risk, 'background')
   assert.equal(classifyToolCall('pwsh', { command: 'python -c "import pyautogui"' }).risk, 'foreground')
+  assert.equal(classifyToolCall('pwsh', { command: 'Start-Process node -WindowStyle Hidden' }).risk, 'background')
 })
 
 test('browser code helper distinguishes page-only and headed', () => {

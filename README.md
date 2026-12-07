@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.8-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7">下载</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.8">下载</a> ·
   <a href="docs/technical.md">技术文档</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="TEST-REPORT.md">测试报告</a> ·
@@ -30,6 +30,16 @@
 </p>
 
 ---
+
+## v0.2.8
+
+> 2026-12-07：实现完成；`npm test` 为 96 项中 90 通过、6 跳过、0 失败。真实客户端 WCU UIA/前台交互未验证；未重载或重启 DSH/Host。
+
+- 风险分为 `background` / `conditional` / `foreground` / `unknown`。未知 MCP 按工具/Schema 身份 fail closed，不扫描任意参数文本；`app_call` 按目标工具身份分类。
+- WCU 每次读取当前进程 PID/profile 的路由设置；检查嵌套 PowerShell 启动；`browser_evaluate` 可能开窗或弹出对话框时按 conditional 处理。
+- `conditional` / `unknown` 不弹许可窗并拒绝；显式许可只适用于一个具体工具调用；派发前取消不调用下游执行体。`execution_mode` 只保留 `status`，移除 `request_foreground`。
+- `tools/result` 记录归一化后的最终结果；只有元数据字段明确提供通道时才报告 `actualChannel`，否则是 `unreported`。诊断不记录窗口标题或易碰撞 ID；app/page 原生授权仍独立。
+- 现有模式名称、UI 按钮/样式、场景保护、自主/汇报模式不变。自动化验证结果见 [测试报告](TEST-REPORT.md)；不声称真实客户端 WCU UIA/前台验证，也不重载/重启 DSH/Host。
 
 ## 先说人话
 

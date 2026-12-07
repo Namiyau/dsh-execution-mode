@@ -14,15 +14,15 @@ Hand the work to the agent. Take your time back.</p>
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.7-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.8-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%201%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.7">Download</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.8">Download</a> ·
   <a href="docs/technical.en.md">Technical docs</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="TEST-REPORT.md">Test report</a> ·
@@ -30,6 +30,16 @@ Hand the work to the agent. Take your time back.</p>
 </p>
 
 ---
+
+## v0.2.8
+
+> 2026-12-07: Implemented and automated checks completed: 90 passed, 6 skipped, 0 failed. Real-client WCU UIA/foreground interaction was not verified; DSH/Host was not reloaded or restarted.
+
+- Risks are `background` / `conditional` / `foreground` / `unknown`. Unknown MCP targets fail closed by tool/schema identity, without scanning arbitrary argument text; `app_call` is classified by target tool identity.
+- WCU reads route settings for the current process PID/profile on each check. Nested PowerShell launches are inspected; `browser_evaluate` calls that may open windows or dialogs are classified as conditional.
+- `conditional` / `unknown` are denied without a permission popup. Explicit approval applies to one concrete tool call only; pre-dispatch cancellation does not invoke the downstream body. `execution_mode` retains `status` only; `request_foreground` is removed.
+- `tools/result` records the normalized final outcome. `actualChannel` is `unreported` unless explicitly supplied by a metadata field. Diagnostics omit window titles and collision-prone IDs; native app/page authorization remains separate.
+- Existing mode names, UI buttons/styles, scene protection, autonomy and reporting are unchanged. See the [test report](TEST-REPORT.md); no real-client WCU UIA/foreground validation is claimed, and DSH/Host was not reloaded or restarted.
 
 ## Let's be honest
 
