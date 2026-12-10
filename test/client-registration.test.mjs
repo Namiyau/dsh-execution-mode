@@ -11,8 +11,10 @@ const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'client.js')
 function createReactStub() {
   return {
     createElement: (type, props, ...children) => ({ type, props, children }),
+    Fragment: Symbol('Fragment'),
     useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
     useEffect: () => {},
+    useLayoutEffect: () => {},
     useRef: (value) => ({ current: value }),
     useCallback: (fn) => fn,
   }

@@ -11,8 +11,9 @@ window.__ModuleLoader__.load({
     'use strict'
 
     const React = require('react')
+    const ReactDOM = require('react-dom')
     const h = React.createElement
-    const { useEffect, useRef, useState, useCallback } = React
+    const { useEffect, useRef, useState, useCallback, useLayoutEffect } = React
     const NS = 'dsh-execution-mode'
     const CHANNEL = '/dsh-execution-mode'
     const AUTONOMY_IDS = ['native', 'collaborative', 'your-call', 'autopilot']
@@ -118,7 +119,8 @@ window.__ModuleLoader__.load({
 .dem-trigger[data-autonomy="autopilot"]{--dem-accent:var(--dsw-static-amber-500)}
 .dem-trigger[data-reporting="quiet"]{--dem-accent:var(--dsw-static-neutral-500)}
 .dem-trigger[data-reporting="talkative"]{--dem-accent:var(--dsw-static-blue-400)}
-.dem-menu{position:fixed;z-index:2147483000;box-sizing:border-box;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:6px;box-shadow:0 12px 32px var(--dsw-alias-bg-mask-2)}
+.dem-menu{position:fixed;z-index:2147483000;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:6px;box-shadow:0 12px 32px var(--dsw-alias-bg-mask-2)}
+.dem-item:disabled{cursor:not-allowed;opacity:.55}
 .dem-menu-head{padding:6px 10px 4px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary)}
 .dem-item{display:grid;grid-template-columns:18px 1fr;gap:8px;align-items:start;width:100%;box-sizing:border-box;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;cursor:pointer}
 .dem-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
@@ -224,28 +226,120 @@ window.__ModuleLoader__.load({
         return [state, setState, refresh]
       }
 
-      function useMenu(sessionId) {
-        const ref = useRef(null)
-        const [rect, setRect] = useState(null)
-        const open = useCallback((event) => {
-          const box = event?.currentTarget?.getBoundingClientRect?.()
-          if (box) setRect({ top: box.bottom + 4, left: Math.min(box.left, globalThis.innerWidth - 250) })
-        }, [])
-        const close = useCallback(() => setRect(null), [])
+      // Only one composer menu may be open at a time, across both controls.
+      const menuCoordinator = { ownerId: null, close: null, listeners: new Set() }
+      const registerMenu = (listener) => {
+        menuCoordinator.listeners.add(listener)
+        return () => menuCoordinator.listeners.delete(listener)
+      }
+      const claimMenu = (id, close) => {
+        if (menuCoordinator.ownerId && menuCoordinator.ownerId !== id) menuCoordinator.close?.()
+        menuCoordinator.ownerId = id
+        menuCoordinator.close = close
+        for (const listener of menuCoordinator.listeners) if (listener !== close) listener()
+      }
+      const releaseMenu = (id) => {
+        if (menuCoordinator.ownerId === id) {
+          menuCoordinator.ownerId = null
+          menuCoordinator.close = null
+        }
+      }
+
+      function useMenu({ id, width, sessionId, itemCount }) {
+        const triggerRef = useRef(null)
+        const menuRef = useRef(null)
+        const [isOpen, setOpen] = useState(false)
+        const [placement, setPlacement] = useState(null)
+        const close = useCallback(() => setOpen(false), [])
+
+        const place = useCallback(() => {
+          const node = triggerRef.current
+          if (!node) return
+          const rect = node.getBoundingClientRect()
+          const viewportWidth = globalThis.innerWidth || document.documentElement?.clientWidth || 1024
+          const viewportHeight = globalThis.innerHeight || document.documentElement?.clientHeight || 768
+          const safe = 8
+          const gap = 6
+          const actualWidth = Math.max(160, Math.min(width, viewportWidth - safe * 2))
+          const left = Math.max(safe, Math.min(rect.left, viewportWidth - actualWidth - safe))
+          const estimated = menuRef.current?.offsetHeight || 64 + itemCount * 54
+          const above = rect.top - gap - safe
+          const below = viewportHeight - rect.bottom - gap - safe
+          const upward = above >= below
+          const maxHeight = Math.max(80, Math.min(estimated, upward ? above : below, viewportHeight - safe * 2))
+          const next = upward
+            ? { side: 'top', left, bottom: Math.max(safe, viewportHeight - rect.top + gap), width: actualWidth, maxHeight }
+            : { side: 'bottom', left, top: Math.min(rect.bottom + gap, viewportHeight - safe - 80), width: actualWidth, maxHeight }
+          setPlacement((previous) => {
+            if (previous && Object.keys(next).every((key) => previous[key] === next[key])) return previous
+            return next
+          })
+        }, [width, itemCount])
+
         useEffect(() => {
-          if (!rect) return undefined
-          const onDown = (event) => { if (!ref.current?.contains?.(event.target)) close() }
-          const onKey = (event) => { if (event.key === 'Escape') close() }
-          document.addEventListener('pointerdown', onDown)
-          document.addEventListener('keydown', onKey)
-          return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey) }
-        }, [rect, close])
-        return { ref, rect, open, close }
+          if (!isOpen) { releaseMenu(id); return undefined }
+          place()
+          claimMenu(id, close)
+          const onKey = (event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              setOpen(false)
+              triggerRef.current?.focus?.()
+            }
+          }
+          const onPointer = (event) => {
+            if (menuRef.current?.contains?.(event.target)) return
+            if (triggerRef.current?.contains?.(event.target)) return
+            setOpen(false)
+          }
+          const onScroll = (event) => {
+            if (menuRef.current?.contains?.(event.target)) return
+            setOpen(false)
+          }
+          const onResize = () => place()
+          document.addEventListener('keydown', onKey, true)
+          document.addEventListener('mousedown', onPointer, true)
+          globalThis.addEventListener?.('resize', onResize)
+          globalThis.addEventListener?.('scroll', onScroll, true)
+          const unregister = registerMenu(close)
+          return () => {
+            document.removeEventListener('keydown', onKey, true)
+            document.removeEventListener('mousedown', onPointer, true)
+            globalThis.removeEventListener?.('resize', onResize)
+            globalThis.removeEventListener?.('scroll', onScroll, true)
+            unregister()
+            releaseMenu(id)
+          }
+        }, [isOpen, place, close, id])
+
+        useLayoutEffect(() => { if (isOpen) place() }, [isOpen, place])
+
+        useEffect(() => { setOpen(false) }, [sessionId])
+
+        const toggle = useCallback(() => {
+          if (isOpen) { setOpen(false); return }
+          place()
+          setOpen(true)
+        }, [isOpen, place])
+
+        const onMenuKeyDown = useCallback((event) => {
+          const buttons = [...(menuRef.current?.querySelectorAll?.('button:not([disabled])') ?? [])]
+          if (buttons.length === 0) return
+          const index = buttons.indexOf(document.activeElement)
+          if (event.key === 'ArrowDown') { event.preventDefault(); buttons[(index + 1) % buttons.length]?.focus() }
+          else if (event.key === 'ArrowUp') { event.preventDefault(); buttons[(index - 1 + buttons.length) % buttons.length]?.focus() }
+          else if (event.key === 'Home') { event.preventDefault(); buttons[0]?.focus() }
+          else if (event.key === 'End') { event.preventDefault(); buttons[buttons.length - 1]?.focus() }
+        }, [])
+
+        return { isOpen, placement, triggerRef, menuRef, toggle, close, onMenuKeyDown }
       }
 
       function menuItem(id, current, choose, titleKey, descKey, disabled) {
         return h('button', {
-          key: id, type: 'button', className: 'dem-item', 'data-selected': id === current ? 'true' : 'false',
+          key: id, type: 'button', role: 'menuitemradio', 'aria-checked': id === current,
+          'aria-disabled': disabled === true ? 'true' : undefined,
+          className: 'dem-item', 'data-selected': id === current ? 'true' : 'false',
           disabled: disabled === true, onClick: () => choose(id),
         },
           h('span', { className: 'dem-item-icon' }, h(Icon, { name: id })),
@@ -259,8 +353,9 @@ window.__ModuleLoader__.load({
       function AutonomyControl(props) {
         const sessionId = props.sessionId
         const [state, setState, refresh] = useStateFor(sessionId)
-        const menu = useMenu(sessionId)
+        const menu = useMenu({ id: 'autonomy', width: 340, sessionId, itemCount: AUTONOMY_IDS.length })
         const current = state?.autonomy ?? 'your-call'
+        const menuId = 'dem-autonomy-menu'
         const choose = async (id) => {
           menu.close()
           const previous = state
@@ -268,24 +363,40 @@ window.__ModuleLoader__.load({
           const value = await rpcCall('set-autonomy', { sessionId, autonomy: id })
           if (!value) { setState(previous); await refresh() }
         }
-        return h('span', { ref: menu.rect ? menu.ref : undefined },
-          h('button', {
-            type: 'button', className: 'dem-trigger', 'data-autonomy': current,
-            title: translate('amenu.title'), onClick: menu.open,
-          }, h('span', { className: 'dem-trigger-icon' }, h(Icon, { name: current })), translate(`autonomy.${current}`)),
-          menu.rect && h('div', { className: 'dem-menu', style: { top: menu.rect.top, left: menu.rect.left } },
+        const menuBody = menu.isOpen && menu.placement
+          ? h('div', {
+            ref: menu.menuRef,
+            className: 'dem-menu',
+            id: menuId,
+            role: 'menu',
+            'aria-label': translate('amenu.title'),
+            style: menu.placement,
+            onKeyDown: menu.onMenuKeyDown,
+            'data-dsh-execution-mode': 'autonomy-menu',
+          },
             h('div', { className: 'dem-menu-head' }, translate('amenu.title')),
             state?.inherited ? h('div', { className: 'dem-hint' }, translate('amenu.inherited')) : null,
             lastRpcError ? h('div', { className: 'dem-hint dem-error' }, translate('menu.noRpc')) : null,
             AUTONOMY_IDS.map((id) => menuItem(id, current, choose, `autonomy.${id}`, `desc.${id}`, state?.inherited)),
-          ))
+          )
+          : null
+        return h(React.Fragment, {},
+          h('button', {
+            ref: menu.triggerRef,
+            type: 'button', className: 'dem-trigger', 'data-autonomy': current,
+            'aria-haspopup': 'menu', 'aria-expanded': menu.isOpen ? 'true' : 'false', 'aria-controls': menuId,
+            title: translate('amenu.title'), onClick: menu.toggle,
+          }, h('span', { className: 'dem-trigger-icon' }, h(Icon, { name: current })), translate(`autonomy.${current}`)),
+          menuBody ? ReactDOM.createPortal(menuBody, document.body) : null,
+        )
       }
 
       function ReportingControl(props) {
         const sessionId = props.sessionId
         const [state, setState, refresh] = useStateFor(sessionId)
-        const menu = useMenu(sessionId)
+        const menu = useMenu({ id: 'reporting', width: 260, sessionId, itemCount: REPORT_IDS.length })
         const current = state?.reporting ?? 'quiet'
+        const menuId = 'dem-reporting-menu'
         const choose = async (id) => {
           menu.close()
           const previous = state
@@ -293,16 +404,31 @@ window.__ModuleLoader__.load({
           const value = await rpcCall('set-reporting', { sessionId, reporting: id })
           if (!value) { setState(previous); await refresh() }
         }
-        return h('span', { ref: menu.rect ? menu.ref : undefined },
-          h('button', {
-            type: 'button', className: 'dem-trigger', 'data-reporting': current,
-            title: translate('rmenu.title'), onClick: menu.open,
-          }, h('span', { className: 'dem-trigger-icon' }, h(Icon, { name: current })), translate(`reporting.${current}`)),
-          menu.rect && h('div', { className: 'dem-menu', style: { top: menu.rect.top, left: menu.rect.left } },
+        const menuBody = menu.isOpen && menu.placement
+          ? h('div', {
+            ref: menu.menuRef,
+            className: 'dem-menu',
+            id: menuId,
+            role: 'menu',
+            'aria-label': translate('rmenu.title'),
+            style: menu.placement,
+            onKeyDown: menu.onMenuKeyDown,
+            'data-dsh-execution-mode': 'reporting-menu',
+          },
             h('div', { className: 'dem-menu-head' }, translate('rmenu.title')),
             state?.inherited ? h('div', { className: 'dem-hint' }, translate('rmenu.inherited')) : null,
             REPORT_IDS.map((id) => menuItem(id, current, choose, `reporting.${id}`, `desc.${id}`, state?.inherited)),
-          ))
+          )
+          : null
+        return h(React.Fragment, {},
+          h('button', {
+            ref: menu.triggerRef,
+            type: 'button', className: 'dem-trigger', 'data-reporting': current,
+            'aria-haspopup': 'menu', 'aria-expanded': menu.isOpen ? 'true' : 'false', 'aria-controls': menuId,
+            title: translate('rmenu.title'), onClick: menu.toggle,
+          }, h('span', { className: 'dem-trigger-icon' }, h(Icon, { name: current })), translate(`reporting.${current}`)),
+          menuBody ? ReactDOM.createPortal(menuBody, document.body) : null,
+        )
       }
 
       function Toggle({ label, checked, onChange }) {

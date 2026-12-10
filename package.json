@@ -1,6 +1,6 @@
 {
   "name": "dsh-execution-mode",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Lightweight autonomy and reporting control for DeepSeek Harness: four autonomy modes, decision ledger, recovery and delivery reporting.",
   "keywords": [
     "dsh",
