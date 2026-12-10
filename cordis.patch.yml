@@ -7,10 +7,6 @@
     - id: execution-mode
       name: dsh-execution-mode
       config:
-        defaultMode: casual
-        idleThresholdSec: 15
         defaultAutonomy: your-call
         defaultReporting: quiet
-        smartNormalPolicy: allow
-        smartProtectedPolicy: silent
-        protectScreenShare: true
+        noProgressRetryLimit: 3

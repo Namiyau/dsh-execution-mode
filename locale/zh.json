@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "执行模式",
-    "description": "DeepSeek Harness 的三轴控制：五种执行方式（智能模式场景优先）、四种自主模式、两种汇报模式。v0.2.7 针对 Yu-tao-Li 电脑操控插件做了通道级兼容：明确后台的 UIA/PostMessage 操作不再误弹窗，浏览器页面、隐藏桌面和已隔离虚拟机正确识别，可能自动回退前台的调用仍受 Execution Mode 检查。"
+    "title": "自主与汇报",
+    "description": "DeepSeek Harness 的轻量自主控制：四种自主模式、两种汇报模式、决策账本、阻塞恢复与成果交付。v0.4.0 不再管理工具执行或前台权限。"
   }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Execution mode",
-    "description": "Three-axis control for DeepSeek Harness: five execution modes (scene-first Smart), four autonomy modes and two reporting modes. v0.2.7 adds channel-level Yu-tao-Li computer-use compatibility: strict background UIA/PostMessage calls no longer trigger popups, browser pages, hidden desktops and isolated VMs are recognised, and calls that may fall back to the foreground are still checked by Execution Mode."
+    "title": "Autonomy & Reporting",
+    "description": "Lightweight autonomy control for DeepSeek Harness: four autonomy modes, two reporting modes, decision ledger, recovery and delivery. v0.4.0 no longer manages tool execution or foreground permissions."
   }
 }
