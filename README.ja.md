@@ -14,10 +14,10 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.8-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.3.0-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-97%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
@@ -30,6 +30,17 @@
 </p>
 
 ---
+
+## v0.3.0
+
+> 中核：**ツール選択の自由、フォアグラウンド権限の統一。** 各ツールは具体操作を担当し、Execution Mode は全体のガイド・前後台判定・許可・プラグイン間調整を担当します。
+
+- 実行ポリシーを Tool Registry / Tool Guidance / Tool Adapters / Foreground Broker の四モジュールに分割し、既存の policy/store/activity/Gate/Guard/Lease/modeRevision/Prompt Section を再利用。
+- 設定に「ツールガイダンス戦略」（ネイティブ／統一（既定）／簡潔）を追加。他プラグインのソース・グローバル設定・私有メモリは変更しません。
+- 会話中に実際に利用可能なツールから能力カタログを生成し、Playwright Core / Puppeteer を存在しない DSH ツールとして記載しません。
+- WCU の quiet/fast/hyperv/ブラウザ/隠しデスクトップと Copylee の collab/efficient/quiet/background をバージョン対応アダプタで判定します。
+- フォアグラウンド許可は単回またはモードrevision・ツール・有効期限に束ねたタスク許可を選択でき、実デスクトップのリソースロックとは分離します。
+- 自動検証は 103 件中 97 成功・6 スキップ・失敗 0。実クライアントの WCU/Copylee UIA とプラグイン間_end-to-end_動作は未検証で、DSH/Host の再読み込み・再起動は行っていません。
 
 ## v0.2.8
 

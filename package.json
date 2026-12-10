@@ -1,14 +1,16 @@
 {
   "name": "dsh-execution-mode",
-  "version": "0.2.8",
-  "description": "Execution, Autonomy & Reporting Control for DeepSeek Harness with scene-first Smart mode and Yu-tao-Li computer-use compatibility: five execution modes, four autonomy modes and two reporting modes.",
+  "version": "0.3.0",
+  "description": "Unified execution policy for DeepSeek Harness: tool capability guidance, version-aware adapters, one foreground broker, five execution modes, four autonomy modes and two reporting modes.",
   "keywords": [
     "dsh",
     "deepseek-harness",
     "execution-mode",
     "windows",
     "automation",
-    "computer-use"
+    "computer-use",
+    "tool-guidance",
+    "foreground-broker"
   ],
   "license": "MIT",
   "repository": {
@@ -43,6 +45,10 @@
     "README.md",
     "CHANGELOG.md",
     "TEST-REPORT.md",
+    "docs/COMPATIBILITY.md",
+    "docs/technical.md",
+    "docs/technical.en.md",
+    "docs/technical.ja.md",
     "LICENSE"
   ],
   "engines": {

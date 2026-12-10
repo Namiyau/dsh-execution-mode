@@ -110,6 +110,14 @@ window.__ModuleLoader__.load({
       'settings.diagnostics': '路由诊断日志',
       'settings.wincu': 'Yu-tao-Li 兼容',
       'settings.wincuInfo': '版本 {version} · 工作方式 {mode} · 目标 {target}',
+      'settings.guidanceTitle': '工具引导策略',
+      'settings.guidance': '全局工具选择引导',
+      'settings.guidanceHint': '原生保留各插件引导；统一提供简短能力目录与选择原则；精简进一步减少重复说明但保留必要规则。可随时切回原生。',
+      'settings.guidanceNative': '原生引导',
+      'settings.guidanceUnified': '统一引导（默认）',
+      'settings.guidanceConcise': '精简引导',
+      'settings.guidanceState': '当前引导策略：{mode}；仅协调已验证的原生段落，不修改其他插件源码或全局配置。',
+      'settings.toolEntry': '{id}：{status}（{count} 个工具，引导 {guidance}）',
       'settings.wincu': 'Yu-tao-Li compatibility',
       'settings.wincuInfo': 'Version {version} · work mode {mode} · target {target}',
       'settings.diagnosticsHint': '只记录模式、工具、风险与决策，不记录窗口标题、输入内容或网页内容。',
@@ -216,6 +224,14 @@ window.__ModuleLoader__.load({
       'settings.empty': 'No entries yet',
       'settings.probe': 'Probe process: {state}',
       'settings.probeOn': 'running',
+      'settings.guidanceTitle': 'Tool guidance strategy',
+      'settings.guidance': 'Global tool-selection guidance',
+      'settings.guidanceHint': 'Native keeps each plugin guide; Unified adds a short capability catalogue and balanced rules; Concise reduces repetition while keeping required rules. Switching back to Native is reversible.',
+      'settings.guidanceNative': 'Native guidance',
+      'settings.guidanceUnified': 'Unified (default)',
+      'settings.guidanceConcise': 'Concise guidance',
+      'settings.guidanceState': 'Guidance: {mode}; only verified native fragments are coordinated, without editing other plugins or global config.',
+      'settings.toolEntry': '{id}: {status} ({count} tools, guidance {guidance})',
       'settings.probeOff': 'stopped',
       'settings.loading': 'Loading…',
       'settings.retry': 'Retry',
@@ -966,6 +982,7 @@ window.__ModuleLoader__.load({
           setSaving(true)
           rpcCall('save-settings', {
             settings: {
+              guidanceMode: settings.guidanceMode ?? 'unified',
               defaultMode: settings.defaultMode,
               defaultAutonomy: settings.defaultAutonomy,
               defaultReporting: settings.defaultReporting,
@@ -1019,6 +1036,25 @@ window.__ModuleLoader__.load({
 
         return h('div', { className: 'dem-set' },
           h('p', { className: 'dem-set-desc' }, t('settings.desc')),
+
+          h('section', { className: 'dem-card' },
+            h('h3', { className: 'dem-card-title' }, t('settings.guidanceTitle')),
+            h('div', { className: 'dem-row' },
+              h('div', {},
+                h('div', { className: 'dem-row-label' }, t('settings.guidance')),
+                h('div', { className: 'dem-row-hint' }, t('settings.guidanceHint')),
+              ),
+              h('select', {
+                className: 'dem-control',
+                value: settings.guidanceMode ?? 'unified',
+                onChange: (event) => patch({ guidanceMode: event.target.value }),
+              }, [
+                h('option', { key: 'native', value: 'native' }, t('settings.guidanceNative')),
+                h('option', { key: 'unified', value: 'unified' }, t('settings.guidanceUnified')),
+                h('option', { key: 'concise', value: 'concise' }, t('settings.guidanceConcise')),
+              ]),
+            ),
+          ),
 
           h('section', { className: 'dem-card' },
             h('h3', { className: 'dem-card-title' }, t('settings.defaultMode')),
@@ -1181,6 +1217,17 @@ window.__ModuleLoader__.load({
             diagnostics?.wincu
               ? h('div', { className: 'dem-row-hint' },
                 t('settings.wincuInfo', { version: diagnostics.wincu.version ?? 'n/a', mode: diagnostics.wincu.workMode ?? 'unknown', target: diagnostics.wincu.desktopTarget ?? 'unknown' }))
+              : null,
+            diagnostics?.guidance
+              ? h('div', { className: 'dem-row-hint' }, t('settings.guidanceState', { mode: diagnostics.guidance.guidanceMode }))
+              : null,
+            diagnostics?.guidance?.tools?.length
+              ? h('div', { className: 'dem-row-hint' }, diagnostics.guidance.tools.map((entry) => t('settings.toolEntry', {
+                id: entry.id, status: entry.status, count: entry.toolCount, guidance: entry.guidance || '-',
+              })).join(' · '))
+              : null,
+            diagnostics?.guidance?.sources?.length
+              ? h('div', { className: 'dem-row-hint' }, diagnostics.guidance.sources.map((entry) => `${entry.plugin}: ${entry.status}`).join(' · '))
               : null,
             h('div', { className: 'dem-log' },
               diagnostics && diagnostics.log && diagnostics.log.length > 0

@@ -1,3 +1,22 @@
+# dsh-execution-mode v0.3.0 测试报告
+
+日期：2026-12-10 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
+
+## 1. 自动化验证
+
+| 检查 | 结果 |
+| --- | --- |
+| `npm test` | **103 tests：97 passed / 6 skipped / 0 failed** |
+| `git diff --check` | 通过 |
+| 真实客户端 WCU/Copylee UIA 与跨插件端到端 | 未执行；不作通过声明 |
+| DSH/Host 重载、重启或热更新 | 未主动执行；本会话系统提示词由 DSH 自动推送更新 |
+
+覆盖四模块注册表/引导/适配/Broker、三种引导策略、WCU 原生段落窄范围协调、任务级许可及拒绝记忆、前台并发/模式切换/任务取消、模拟 Host 生命周期、既有五模式/自主/汇报、风险分类与工具 Schema；未验证真实客户端前台 UIA 与插件内部副作用。
+
+兼容性矩阵与上游接口结论见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+
+---
+
 # dsh-execution-mode v0.2.8 测试报告
 
 日期：2026-12-07 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`

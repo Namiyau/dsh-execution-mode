@@ -113,7 +113,7 @@ function execFor(agentRef, name, args, callId = `${name}-${Math.random()}`) {
 
 const pre = (registrations) => registrations.listeners.get('tools/pre-execute')[0]
 const allowNext = async () => ({ kind: 'allow' })
-const allowAnswer = { answers: [{ id: 'execution-mode-foreground', selected: ['允许本次前台操作'] }] }
+const allowAnswer = { answers: [{ id: 'execution-mode-foreground', selected: ['仅允许此次操作'] }] }
 const backgroundAnswer = { answers: [{ id: 'execution-mode-foreground', selected: ['继续后台尝试'] }] }
 
 test('casual mode is fully transparent', async (t) => {
@@ -949,7 +949,8 @@ test('proactive permission requests are removed; only a concrete foreground call
     assert.equal(env.registrations.questions.length, 1)
     const text = env.registrations.questions[0].questions[0].question
     assert.match(text, /launch_app/)
-    assert.match(text, /当前这一次工具调用/)
+    assert.match(text, /仅授权当前这一次调用/)
+    assert.match(text, /本任务有限前台许可/)
     assert.match(text, /分类依据/)
     assert.match(text, /后台替代/)
     assert.doesNotMatch(text, /当前任务内有效/)

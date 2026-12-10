@@ -30,7 +30,7 @@ test('defaults: 15s threshold and a 10s activity window', () => {
   const value = settings()
   assert.equal(value.idleThresholdSec, 15)
   assert.equal(value.activityWindowSec, 10)
-  assert.equal(DEFAULT_SETTINGS.settingsVersion, 5)
+  assert.equal(DEFAULT_SETTINGS.settingsVersion, 6)
   assert.equal(DEFAULT_SETTINGS.defaultAutonomy, 'your-call')
   assert.equal(DEFAULT_SETTINGS.defaultReporting, 'quiet')
   assert.equal(DEFAULT_SETTINGS.smartNormalPolicy, 'allow')
@@ -42,7 +42,8 @@ test('settings migration only rewrites the untouched old 60s default', () => {
   assert.equal(normalizeSettings({ idleThresholdSec: 60 }).idleThresholdSec, 15)
   assert.equal(normalizeSettings({ idleThresholdSec: 60, settingsVersion: 5 }).idleThresholdSec, 60)
   assert.equal(normalizeSettings({ idleThresholdSec: 45 }).idleThresholdSec, 45)
-  assert.equal(migrateSettings({}).settingsVersion, 5)
+  assert.equal(migrateSettings({}).settingsVersion, 6)
+  assert.equal(migrateSettings({}).guidanceMode, 'unified')
   assert.equal(migrateSettings({}).smartNormalPolicy, 'allow')
   assert.equal(migrateSettings({}).smartProtectedPolicy, 'silent')
   assert.equal(migrateSettings({ defaultMode: 'force-background' }).defaultAutonomy, 'autopilot')
@@ -425,24 +426,28 @@ test('browser code helper distinguishes page-only and headed', () => {
   assert.equal(classifyBrowserCode('').risk, 'unknown')
 })
 
-test('prompt: task-suitability routing, no blanket Yu-tao-Li preference', () => {
+test('prompt: balanced capability catalogue, no blanket Yu-tao-Li preference', () => {
   assert.equal(buildPrompt('casual'), '')
-  const smart = buildPrompt('smart')
-  assert.ok(smart.includes('Playwright Extension'))
+  const catalogue = [
+    'Playwright MCP / Extension：通过 MCP 连接浏览器页面，操作已有登录态。',
+    'Puppeteer：Chromium 自动化与渲染测试，属于项目开发库。',
+    'Yu-tao-Li：Windows UIA、后台窗口消息、隐藏桌面与浏览器通道。',
+    'Copylee：Windows UIA、后台桌面、真实键鼠与人机协作。',
+  ].join('\n')
+  const smart = buildPrompt('smart', { catalogue })
+  assert.ok(smart.includes('Playwright MCP'))
   assert.ok(smart.includes('Puppeteer'))
   assert.ok(smart.includes('Yu-tao-Li'))
-  assert.ok(smart.includes('不是所有浏览器任务的首选'))
-  assert.ok(smart.indexOf('Playwright Extension') < smart.indexOf('Yu-tao-Li'))
-  assert.ok(smart.includes('browserFirst'))
+  assert.ok(smart.includes('Copylee'))
+  assert.ok(smart.includes('没有固定排行榜'))
+  assert.ok(smart.includes('不追求调用次数相等'))
+  assert.ok(smart.includes('尊重用户选择'))
   assert.ok(smart.includes('轻度活动'))
-  assert.ok(smart.includes('接管已经打开的标签页'))
-  assert.ok(smart.includes('新建标签页、常规网页操作'))
-  assert.ok(smart.includes('不要把 app_* 固定归入 Copylee'))
-  assert.ok(smart.includes('browserTab + 页面坐标'))
-  assert.ok(smart.indexOf('接管已经打开的标签页') < smart.indexOf('Yu-tao-Li'))
   assert.ok(buildPrompt('force-background').includes('UIA'))
-  assert.ok(buildPrompt('background-first').includes('无论用户是否空闲'))
+  assert.ok(buildPrompt('background-first').includes('有限的任务级许可'))
   for (const mode of MODE_IDS.filter((id) => id !== 'casual')) assert.ok(buildPrompt(mode).includes('工具选择'))
+  assert.ok(!buildPrompt('smart', { guidanceMode: 'native' }).includes('工具选择（Execution Mode'))
+  assert.ok(buildPrompt('smart', { guidanceMode: 'concise' }).includes('工具选择'))
 })
 
 test('autonomy rules: shared policy, anti-over-engineering, mode emphasis', () => {

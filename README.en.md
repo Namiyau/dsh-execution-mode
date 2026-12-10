@@ -14,10 +14,10 @@ Hand the work to the agent. Take your time back.</p>
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.8-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.3.0-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-97%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
@@ -30,6 +30,17 @@ Hand the work to the agent. Take your time back.</p>
 </p>
 
 ---
+
+## v0.3.0
+
+> Core position: **free tool choice, unified foreground authority.** Tools own concrete operations; Execution Mode owns global guidance, front/background decisions, foreground permission and cross-plugin coordination.
+
+- Policy layer split into Tool Registry, Tool Guidance, Tool Adapters and Foreground Broker, reusing policy/store/activity/Gate/Guard/Lease/modeRevision/Prompt Section.
+- New reversible Tool Guidance setting: native / unified (default) / concise. No edits to other plugins, global settings or private memory.
+- Capability catalogue is generated from tools actually available in the session; Playwright Core and Puppeteer are never represented as invented DSH tools.
+- Version-aware adapters read WCU quiet/fast/hyperv/browser/hidden-desktop and Copylee collab/efficient/quiet/background routes instead of guessing from tool names.
+- Foreground permission can be single-call or a bounded task grant bound to mode revision, tools and expiry, separate from the real desktop resource lock.
+- Automated checks: 97 passed, 6 skipped, 0 failed of 103. Real-client WCU/Copylee foreground UIA and end-to-end cross-plugin behavior were not verified; DSH/Host was not reloaded or restarted.
 
 ## v0.2.8
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 — 2026-12-10
+
+> 核心定位：工具选择自由，前台权限统一。基于 v0.2.8（`77c055d`）重构，不关闭/刷新/重启 DSH/Host，不修改其他插件、Skill、权限或全局配置。
+
+### 架构
+- 新增 Tool Registry（工具能力目录）、Tool Guidance（统一引导）、Tool Adapters（版本感知适配）、Foreground Broker（前台许可与资源锁分离）四个模块，复用既有 policy/store/activity/Gate/Guard/Lease/modeRevision/Prompt Section。
+- 设置页新增“工具引导策略”：原生引导 / 统一引导（默认）/ 精简引导；可随时切回原生。诊断展示已发现工具、状态、引导来源与协调状态。
+- 恢复有界任务级前台许可选项：允许本任务使用前台 / 仅允许此次操作 / 继续后台尝试 / 跳过该部分；许可绑定模式版本、工具、时限，任务结束/模式切换/取消即失效。
+- 使用官方 `systemPrompt.section()` 与 `system-prompt/assemble` waterfall，仅协调已验证的 WCU 0.6.x `Browser-first policy` 一句，保留原生操作知识与安全规则；不清空 `mcp:wincu` 或 `computer-use:guide`。
+
+### 验证
+- 自动化测试 103 项中 97 通过、6 跳过、0 失败。新增四模块、任务级许可、原生引导协调与模拟 Host 生命周期测试。
+- 完整版本与能力边界见 [兼容性报告](docs/COMPATIBILITY.md)。真实客户端 WCU/Copylee 前台 UIA 与跨插件端到端行为未验证；本会话观察到 DSH 自动推送更新后的最终提示词，未主动刷新或重启 DSH/Host。
+
 ## 0.2.8 — 2026-12-07
 
 > 已完成实现与自动化验证；未进行真实客户端 WCU UIA/前台操作验证，也未重载或重启 DSH/Host。

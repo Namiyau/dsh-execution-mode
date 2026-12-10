@@ -1,6 +1,15 @@
 # dsh-execution-mode — Technical Notes
 
-> v0.2.8 is implemented and automated checks are complete. The numbered sections that follow describe v0.2.7 history. See the [README](../README.en.md) for the user-facing introduction.
+> v0.3.0 is implemented and automated checks are complete. The numbered sections that follow are historical. See the [README](../README.en.md) for the user-facing introduction.
+
+## v0.3.0: unified execution policy
+
+- Modules: `lib/registry.js` (Tool Registry), `lib/guidance.js` (Tool Guidance), `lib/adapters.js` (Tool Adapters), `lib/broker.js` (Foreground Broker). The Host still owns `tools/pre-execute` / `tools/execute` / `tools/result`, Lease, Mutex, modeRevision and Prompt Section.
+- The capability catalogue reflects tools actually visible in the session, distinguishing available, installed-disabled, enabled-unconnected, lazy, CLI/library and unknown. Playwright Core and Puppeteer are not DSH tools.
+- Guidance strategies are `native` / `unified` (default) / `concise`. Unified guidance uses official sections plus the assemble waterfall, narrowing only the WCU 0.6.x `Browser-first policy` sentence; native sections stay intact and return on switch or unload.
+- Adapters read WCU quiet/fast/hyperv/browser/hidden-desktop and Copylee collab/efficient/quiet/background routes instead of inferring foreground from tool names.
+- Broker supports single-call and bounded task grants. Task grants bind revision, tools and expiry, remain separate from the real desktop resource lock, and end on task completion, cancellation or mode change.
+- Automated checks: 97 passed, 6 skipped, 0 failed of 103. Real-client UIA and cross-plugin end-to-end behavior were not verified. See the [compatibility report](COMPATIBILITY.md).
 
 ## v0.2.8: risk, authorization and outcomes
 

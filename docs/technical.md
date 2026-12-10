@@ -1,6 +1,15 @@
 # dsh-execution-mode 技术说明
 
-> v0.2.8 已实现并完成自动化验证；以下说明本版本行为。其余编号章节为 v0.2.7 历史说明。用户向介绍见 [README](../README.md)。
+> v0.3.0 已实现并完成自动化验证；以下说明本版本行为。其余编号章节为历史说明。用户向介绍见 [README](../README.md)。
+
+## v0.3.0：统一执行策略
+
+- 架构：`lib/registry.js`（Tool Registry）、`lib/guidance.js`（Tool Guidance）、`lib/adapters.js`（Tool Adapters）、`lib/broker.js`（Foreground Broker）。Host 仍以 `tools/pre-execute` / `tools/execute` / `tools/result`、Lease、Mutex、modeRevision 与 Prompt Section 为准。
+- 工具目录按会话实际可见工具生成，区分可用、已安装未启用、已启用未连接、Lazy、CLI/库与未知；Playwright Core 与 Puppeteer 不是 DSH 工具。
+- 引导策略 `native` / `unified`（默认） / `concise`。统一引导使用官方 section + waterfall，只协调 WCU 0.6.x `mcp:wincu` 中 `Browser-first policy` 一句，不清空原生段落；切换策略或卸载后恢复。
+- 适配器按 WCU quiet/fast/hyperv/浏览器/隐藏桌面与 Copylee collab/efficient/quiet/background 读取真实路由，而非按工具名推断前台。
+- Broker 支持单次与有限任务许可；任务许可绑定 revision、工具与时限，与真实前台资源锁分离。任务结束、取消、模式切换立即失效。
+- 自动化测试：103 项中 97 通过、6 跳过、0 失败。真实客户端 UIA 与跨插件端到端未验证。详见 [兼容性报告](COMPATIBILITY.md)。
 
 ## v0.2.8：风险、授权与结果
 

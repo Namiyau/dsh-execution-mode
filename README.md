@@ -14,22 +14,34 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.8-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.3.0-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-97%20passed%20%2F%206%20skipped-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.2.8">下载</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.3.0">下载</a> ·
   <a href="docs/technical.md">技术文档</a> ·
+  <a href="docs/COMPATIBILITY.md">兼容性报告</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="TEST-REPORT.md">测试报告</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">反馈</a>
 </p>
 
 ---
+
+## v0.3.0
+
+> 核心定位：**工具选择自由，前台权限统一。** 工具负责具体操作，Execution Mode 负责全局引导、前后台决策、前台授权与跨插件协调。
+
+- 执行策略层拆为 Tool Registry、Tool Guidance、Tool Adapters、Foreground Broker 四个模块，复用现有 policy/store/activity/Gate/Guard/Lease/modeRevision/Prompt Section。
+- 设置页新增“工具引导策略”：原生引导 / 统一引导（默认）/ 精简引导；可逆，不修改其他插件源码、全局设置或私有内存。
+- 统一能力目录按会话实际可用工具生成；不虚构 Playwright Core/Puppeteer 的 DSH 工具名，不安装额外工具。
+- 版本感知适配器按 WCU quiet/fast/hyperv/浏览器/隐藏桌面及 Copylee collab/efficient/quiet/background 的真实通道判断，不再按工具关键词猜前台。
+- 前台许可可选单次或有限任务许可（绑定模式版本、相关工具、时限），与真实前台资源锁分开；模式切换、任务结束、取消立即失效。
+- 自动化验证：103 项中 97 通过、6 跳过、0 失败。真实客户端 WCU/Copylee 前台 UIA 与跨插件端到端行为未验证；未重载或重启 DSH/Host。
 
 ## v0.2.8
 

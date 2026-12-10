@@ -1,6 +1,15 @@
 # dsh-execution-mode 技術ノート
 
-> v0.2.8 を実装し、自動テストを完了しました。後続の番号付き各節は v0.2.7 の履歴です。ユーザー向けの紹介は [README](../README.ja.md) を参照してください。
+> v0.3.0 を実装し、自動テストを完了しました。後続の番号付き各節は履歴です。ユーザー向けの紹介は [README](../README.ja.md) を参照してください。
+
+## v0.3.0：統一実行ポリシー
+
+- モジュール：`lib/registry.js`（Tool Registry）、`lib/guidance.js`（Tool Guidance）、`lib/adapters.js`（Tool Adapters）、`lib/broker.js`（Foreground Broker）。Host は引き続き `tools/pre-execute` / `tools/execute` / `tools/result`、Lease、Mutex、modeRevision、Prompt Section を管理します。
+- 能力カタログは会話で実際に見えるツールから生成し、利用可・インストール済み無効・有効だが未接続・Lazy・CLI/ライブラリ・不明を区別します。Playwright Core と Puppeteer は DSH ツールではありません。
+- ガイダンスは `native` / `unified`（既定） / `concise`。公式 section と assemble waterfall を使い、WCU 0.6.x の `Browser-first policy` 一文だけを限定します。ネイティブ段落は保持され、設定変更やアンロードで復元します。
+- アダプタはツール名ではなく WCU の quiet/fast/hyperv/ブラウザ/隠しデスクトップと Copylee の collab/efficient/quiet/background から実ルートを判定します。
+- Broker は単回と有界タスク許可を扱います。タスク許可は revision・ツール・期限に束ねられ、実デスクトップのリソースロックとは分離し、タスク終了・取消・モード切替で失効します。
+- 自動テストは 103 件中 97 成功・6 スキップ・失敗 0。実クライアントの UIA とプラグイン間 end-to-end 動作は未検証です。詳細は[互換性レポート](COMPATIBILITY.md)。
 
 ## v0.2.8：リスク、承認、結果
 
