@@ -15,8 +15,8 @@
 
 <p align="center">
   <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
-  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5--0.3.0--rc.2-6b7280?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-30%20passed-2fbf8f?style=flat-square">
+  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2-6b7280?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-31%20passed-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
@@ -35,8 +35,8 @@
 
 ### v0.5.0 兼容性审计
 
-- 适配 DSH `0.2.2-rc.5` 至 `0.3.0-rc.2`（`engines.dsh` 上限扩到 `0.4.0-0`），不靠空泛声明。
-- RPC 只允许受信任同源请求；无 Origin、伪造 Origin 与 DNS rebinding 均被拒绝。
+- 基于实测 DSH `0.3.0-rc.2`，`engines.dsh` 为 `>=0.3.0-rc.2 <0.4.0-0`（预发布范围已用 npm semver 核对）；不再声明未验证的 0.2.x 兼容。
+- RPC 改用 DSH 官方 `ctx.connection.rpc.handle` / `rpc.call` 通道：DSH 统一鉴权与原产地校验，移除匿名 HTTP 路由与 raw fetch 兜底；仅 owner 可读写。
 - 决策账本按任务/Session/Agent 严格隔离；模型只能记录 `source:'agent'`。由于原生问答 waterfall 无法被外部可靠观察，本插件不生成用户来源记录，避免伪造。
 - 错误计数按任务隔离，默认第 3 次同类失败即记录阻塞；成功结果会重置当前任务计数。
 - 设置即时影响提示词与恢复行为；保存时区分“内存已改”与“磁盘已持久化”。
@@ -69,7 +69,7 @@ Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前�
 
 以下情况保留用户介入：DSH 原生安全审批、扩大权限、密码/验证码/登录、费用与购买、不可逆数据修改、超出任务范围的重要操作、用户明确要求等待的事项、无法推断且会改变核心成果的需求。无人值守时优先寻找合法替代方案；没有替代则记录阻塞并推进其他独立工作。
 
-当前 DSH 0.3.0-rc.2 的 `ask_user_question` 仍为 legacy 阻塞工具（无 `timeout`）；timed/pending 需要配置 opt-in，且超时不等于同意。因此本插件**不伪造用户答案**，而是用提示词分层 + `decision_ledger` 工具记录真实决策；用户来源只由原生问答 waterfall 观察到的真实答案产生。
+当前 DSH 0.3.0-rc.2 的 `ask_user_question` 仍为 legacy 阻塞工具（无 `timeout`）；timed/pending 需要配置 opt-in，且超时不等于同意。因此本插件**不伪造用户答案**，而是用提示词分层 + `decision_ledger` 工具记录真实决策。原生问答 waterfall 无法被外部可靠观察，本插件不生成用户来源的账本记录。
 
 ## 决策账本与交付
 
@@ -86,4 +86,4 @@ Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前�
 - 旧状态文件会自动备份为 `state.v0.3.0.json`，支持回退。
 - 包 ID、存储目录、RPC 命名空间与插件标识保持不变。
 
-验证：30 项自动化测试全部通过；尚未发布 v0.5.0 Release。真实客户端问答、timed 提问与跨客户端并发未实机验证。未重载、刷新或重启 DSH/Host。详见[测试报告](TEST-REPORT.md)与[兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)。
+验证：31 项自动化测试全部通过；真实客户端已通过官方热重载恢复 RPC 并确认状态轮询成功，未重启或关闭 DSH 客户端。真实客户端问答、timed 提问与跨客户端并发未实机验证。详见[测试报告](TEST-REPORT.md)与[兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)。

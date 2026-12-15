@@ -133,8 +133,8 @@ window.__ModuleLoader__.load({
 .dem-item[data-selected="true"]{background:var(--dsw-alias-interactive-bg-active)}
 .dem-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
 .dem-item-icon{display:flex;align-items:center;justify-content:center;width:18px;height:18px;margin-top:1px;color:var(--dem-accent,currentColor)}
-.dem-item-title{font-size:13px;font-weight:600;line-height:1.3;color:var(--dem-accent,var(--dsw-alias-label-primary))}
-.dem-item-desc{margin-top:2px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
+.dem-item-title{display:block;font-size:13px;font-weight:600;line-height:1.3;color:var(--dem-accent,var(--dsw-alias-label-primary))}
+.dem-item-desc{display:block;margin-top:2px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
 .dem-hint{margin:0 6px 4px;padding:4px 10px 2px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary)}
 .dem-error{color:var(--dsw-static-red-500)}
 .dem-set{display:flex;flex-direction:column;gap:14px;padding:2px}
@@ -187,37 +187,23 @@ window.__ModuleLoader__.load({
 
       let lastRpcError = ''
       const rpcCall = async (endpoint, payload) => {
-        const raw = async () => {
-          try {
-            const rpcId = globalThis.crypto?.randomUUID?.() ?? `dem-${Date.now()}-${Math.random()}`
-            const response = await fetch(`${CHANNEL.slice(1)}/${endpoint}`, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ type: 'client-request', rpcId, method: endpoint, payload }),
-              credentials: 'same-origin',
-            })
-            if (!response.ok) { lastRpcError = `HTTP ${response.status}`; return null }
-            const envelope = await response.json()
-            if (envelope?.type !== 'server-response' || envelope.rpcId !== rpcId) { lastRpcError = 'bad-envelope'; return null }
-            if (envelope.result?.ok !== true) { lastRpcError = envelope.result?.error?.message ?? 'rpc-error'; return null }
-            lastRpcError = ''
-            return envelope.result.value
-          } catch (error) {
-            lastRpcError = error instanceof Error ? error.message : String(error)
+        try {
+          const connection = ctx.connection ?? ctx.get?.('connection')
+          const rpc = connection?.rpc
+          if (!rpc || typeof rpc.call !== 'function') {
+            lastRpcError = 'connection-rpc-unavailable'
             return null
           }
-        }
-        try {
-          const connection = ctx.connection ?? ctx.get('connection')
-          const rpc = connection?.rpc
-          if (!rpc || typeof rpc.call !== 'function') return await raw()
           const result = await rpc.call(CHANNEL, endpoint, payload)
-          if (!result || result.ok !== true) { lastRpcError = result?.error?.message ?? 'rpc-failed'; return await raw() }
+          if (!result || result.ok !== true) {
+            lastRpcError = result?.error?.message ?? 'rpc-failed'
+            return null
+          }
           lastRpcError = ''
           return result.value
         } catch (error) {
           lastRpcError = error instanceof Error ? error.message : String(error)
-          return await raw()
+          return null
         }
       }
 
@@ -503,9 +489,9 @@ window.__ModuleLoader__.load({
         const ledger = diagnostics?.ledger ?? {}
         const effect = diagnostics?.effect ?? {}
         const checks = [
-          ['host', true],
+          ['host', effect.hostLoaded === true],
           ['client', effect.clientSeenAt > 0],
-          ['rpc', effect.rpcCalls > 0],
+          ['rpc', effect.rpcRegistered === true && effect.rpcCalls > 0],
           ['prompt', Object.keys(effect.promptSectionsSeen ?? {}).length > 0],
           ['tool', effect.toolRegistered === true],
           ['events', effect.toolsResultSeen > 0],
@@ -561,7 +547,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'connection'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'execution-mode: dictionaries')
         ctx.effect(() => {

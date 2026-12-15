@@ -36,7 +36,7 @@ test('client registers two composer controls and the autonomy/reporting settings
     if (name === 'react-dom') return { createPortal: (node) => node }
     throw new Error(`unexpected module ${name}`)
   })
-  assert.deepEqual(module.inject, ['slots', 'locale'])
+  assert.deepEqual(module.inject, ['slots', 'locale', 'connection'])
 
   const entries = []
   const effects = []

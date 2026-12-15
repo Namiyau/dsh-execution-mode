@@ -151,7 +151,12 @@ function makeCtx({ sessions = [], answers = [] } = {}) {
   const tools = []
   const registrations = []
   const routes = []
-  const webServer = { register(route) { routes.push(route); return () => {} } }
+  const connection = {
+    rpc: {
+      handle(channel, handler) { routes.push({ channel, handler }); return () => Promise.resolve() },
+      call() { return Promise.resolve({ ok: false, error: { code: 'unused', message: 'client not used', details: {} } }) },
+    },
+  }
   const ctx = {
     systemPrompt: { section(definition) { sections.push(definition); return () => {} } },
     tools: { register(definition, options) { tools.push({ definition, options }); return () => {} } },
@@ -159,36 +164,22 @@ function makeCtx({ sessions = [], answers = [] } = {}) {
     get(name) {
       if (name === 'sessions') return { get: (id) => map.get(id), list: () => sessions }
       if (name === 'userQuestions') return { ask: async () => answers.shift() ?? { answers: [] } }
-      if (name === 'webServer') return webServer
+      if (name === 'connection') return connection
       return undefined
     },
-    inject(deps, callback) { registrations.push(deps); callback({ get: (name) => this.get(name), effect: (fn) => fn() }); return () => {} },
+    inject(deps, callback) {
+      registrations.push(deps)
+      const scope = { get: (name) => this.get(name), connection, effect: (fn) => fn() }
+      callback(scope)
+      return () => {}
+    },
     effect(fn) { fn(); return () => {} },
   }
-  return { ctx, sections, tools, listeners, registrations, routes }
+  return { ctx, sections, tools, listeners, registrations, routes, connection }
 }
 
 function rpc(env, endpoint, payload = {}) {
-  return new Promise((resolve, reject) => {
-    const body = JSON.stringify({ type: 'client-request', rpcId: 'rpc-1', method: endpoint, payload })
-    const request = {
-      method: 'POST', url: `/dsh-execution-mode/${endpoint}`,
-      headers: { 'content-type': 'application/json', host: '127.0.0.1', origin: 'http://127.0.0.1' },
-      socket: { remoteAddress: '127.0.0.1' },
-      on(event, fn) {
-        if (event === 'data') queueMicrotask(() => fn(Buffer.from(body)))
-        if (event === 'end') queueMicrotask(() => fn())
-        return this
-      },
-    }
-    const response = {
-      writeHead() {},
-      end(text) {
-        try { resolve(JSON.parse(text).result) } catch (error) { reject(error) }
-      },
-    }
-    queueMicrotask(() => { env.routes[0].handler(request, response).catch(reject) })
-  })
+  return env.routes[0].handler(endpoint, payload, new AbortController().signal, { principal: { kind: 'owner' } })
 }
 
 const session = (id, parent) => ({ id, header: parent ? { parentSession: parent } : {} })

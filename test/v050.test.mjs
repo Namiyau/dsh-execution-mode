@@ -24,6 +24,12 @@ function makeEnv(sessions = [], askTool = null) {
   const sections = []
   const tools = []
   const routes = []
+  const connection = {
+    rpc: {
+      handle(channel, handler) { routes.push({ channel, handler }); return () => Promise.resolve() },
+      call() { return Promise.resolve({ ok: false, error: { code: 'unused', message: 'client not used', details: {} } }) },
+    },
+  }
   const ctx = {
     systemPrompt: { section(def) { sections.push(def); return () => {} } },
     tools: {
@@ -33,46 +39,31 @@ function makeEnv(sessions = [], askTool = null) {
     on(name, fn) { const list = listeners.get(name) ?? []; list.push(fn); listeners.set(name, list); return () => {} },
     get(name) {
       if (name === 'sessions') return { get: (id) => map.get(id), list: () => sessions }
-      if (name === 'webServer') return { register(route) { routes.push(route); return () => {} }, getOrigin: () => 'http://127.0.0.1' }
+      if (name === 'connection') return connection
       return undefined
     },
-    inject(_deps, cb) { cb({ get: (name) => ctx.get(name), effect: (fn) => fn() }); return () => {} },
+    inject(_deps, cb) { cb({ get: (name) => ctx.get(name), connection, effect: (fn) => fn() }); return () => {} },
     effect(fn) { fn(); return () => {} },
   }
-  return { ctx, sections, tools, listeners, routes, map }
+  return { ctx, sections, tools, listeners, routes, map, connection }
 }
 
-function rpc(route, endpoint, payload = {}, headers = {}) {
-  const body = JSON.stringify({ type: 'client-request', rpcId: 'r1', method: endpoint, payload })
-  return new Promise((resolve, reject) => {
-    const req = {
-      method: 'POST', url: `/dsh-execution-mode/${endpoint}`,
-      headers: { 'content-type': 'application/json', host: '127.0.0.1', origin: 'http://127.0.0.1', ...headers },
-      socket: { remoteAddress: '127.0.0.1' },
-      on(event, fn) {
-        if (event === 'data') queueMicrotask(() => fn(Buffer.from(body)))
-        if (event === 'end') queueMicrotask(() => fn())
-        return this
-      },
-    }
-    const res = { writeHead() {}, end(text) { resolve(text) } }
-    queueMicrotask(() => route.handler(req, res).catch(reject))
-  }).then((text) => {
-    try { return JSON.parse(text) } catch { return { raw: text } }
-  })
+function rpc(env, endpoint, payload = {}, principal = 'owner') {
+  return env.routes[0].handler(endpoint, payload, new AbortController().signal, { principal: { kind: principal } })
 }
 
-const resultOf = (envelope) => envelope.result ?? envelope
+const resultOf = (result) => result
 const session = (id, parent) => ({ id, header: parent ? { parentSession: parent } : {} })
 
-test('RPC rejects missing, foreign or rebinding origins', async (t) => {
+test('RPC uses the official connection channel and requires the owner principal', async (t) => {
   tempHome(t)
   const env = makeEnv([session('s1')])
   apply(env.ctx, {})
-  const route = env.routes[0]
-  assert.equal((await rpc(route, 'diagnostics', {}, { origin: '' })).raw, 'forbidden')
-  assert.equal((await rpc(route, 'diagnostics', {}, { origin: 'http://evil.example', host: 'evil.example' })).raw, 'forbidden')
-  assert.equal(resultOf(await rpc(route, 'diagnostics', { sessionId: 's1' })).ok, true)
+  assert.equal(env.routes[0].channel, '/dsh-execution-mode')
+  assert.equal((await rpc(env, 'diagnostics', {}, 'owner')).ok, true)
+  const denied = await rpc(env, 'diagnostics', {}, 'viewer')
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'forbidden')
 })
 
 test('task trackers are isolated and success resets progress', () => {
@@ -121,15 +112,27 @@ test('decision tool forces agent source and decided status', async (t) => {
   assert.equal(entries[0].verification, 'unverified')
 })
 
+test('decision tool diagnostics exposes real Host evidence', async (t) => {
+  tempHome(t)
+  const env = makeEnv([session('s1')])
+  apply(env.ctx, {})
+  const tool = env.tools[0]
+  const out = await tool.execute({ action: 'diagnostics' }, { agent: { session: session('s1'), name: 'agent' }, callId: 'c1' })
+  assert.equal(out.ok, true)
+  assert.equal(out.effect.hostLoadedAt > 0, true)
+  assert.equal(out.effect.rpcRegistered, true)
+  assert.equal(out.effect.toolRegistered, true)
+  assert.ok(out.effect.taskId)
+})
+
 test('save-settings reports real persistence and reconfigures runtime', async (t) => {
   const home = tempHome(t)
   const env = makeEnv([session('s1')])
   apply(env.ctx, {})
-  const route = env.routes[0]
-  const saved = resultOf(await rpc(route, 'save-settings', { settings: { noProgressRetryLimit: 5, autoOrdinaryDecisions: false } }, { sessionId: 's1' }))
+  const saved = resultOf(await rpc(env, 'save-settings', { settings: { noProgressRetryLimit: 5, autoOrdinaryDecisions: false } }))
   assert.equal(saved.ok, true)
   assert.equal(saved.value.persisted, true)
-  const settings = resultOf(await rpc(route, 'settings', {})).value
+  const settings = resultOf(await rpc(env, 'settings', {})).value
   assert.equal(settings.noProgressRetryLimit, 5)
   assert.equal(settings.autoOrdinaryDecisions, false)
   assert.match(buildAutonomyPrompt('autopilot', settings), /关闭自动处理普通决策/)
@@ -144,10 +147,9 @@ test('diagnostics reports real effect evidence and task scope', async (t) => {
   const askTool = { parameters: { properties: { timeout: { type: 'integer' } } } }
   const env = makeEnv([session('s1'), session('child', 's1')], askTool)
   apply(env.ctx, {})
-  const route = env.routes[0]
-  await rpc(route, 'client-ready', {}, { sessionId: 's1' })
-  await rpc(route, 'diagnostics', { sessionId: 'child' })
-  const value = resultOf(await rpc(route, 'diagnostics', { sessionId: 'child' })).value
+  await rpc(env, 'client-ready', { sessionId: 's1' })
+  await rpc(env, 'diagnostics', { sessionId: 'child' })
+  const value = (await rpc(env, 'diagnostics', { sessionId: 'child' })).value
   assert.equal(value.effect.hostLoaded, true)
   assert.ok(value.effect.clientSeenAt > 0)
   assert.equal(value.effect.toolRegistered, true)
@@ -193,8 +195,8 @@ test('recordImportantDecisions=false still counts failures without a blocker', a
   const onResult = env.listeners.get('tools/result')[0]
   const exec = { agent: { session: parent, name: 'agent' }, name: 'pwsh', arguments: { command: 'git status' }, callId: 'c1' }
   for (let i = 0; i < 3; i += 1) onResult(exec, { isError: true, error: { message: 'test failed' } })
-  const envelope = await rpc(env.routes[0], 'diagnostics', { sessionId: 'p1' })
-  const value = resultOf(envelope).value
+  const envelope = await rpc(env, 'diagnostics', { sessionId: 'p1' })
+  const value = envelope.value
   assert.ok(value.log.some((entry) => entry.decision === 'no-progress-counted'))
   assert.equal(value.ledger.blockers.length, 0)
 })

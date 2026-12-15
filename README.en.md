@@ -13,7 +13,7 @@ Lightweight autonomy and reporting control for DeepSeek Harness.</p>
 
 <p align="center">
   <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-30%20passed-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-31%20passed-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
@@ -30,8 +30,8 @@ Lightweight autonomy and reporting control for DeepSeek Harness.</p>
 
 ### v0.5.0 compatibility audit
 
-- Supports DSH `0.2.2-rc.5` through `0.3.0-rc.2`; `engines.dsh` upper bound widened to `0.4.0-0`.
-- RPC accepts only trusted same-origin requests; missing/foreign Origin and DNS rebinding are rejected.
+- Verified on DSH `0.3.0-rc.2`; `engines.dsh` is `>=0.3.0-rc.2 <0.4.0-0` (checked with npm semver for prerelease semantics). Unverified 0.2.x compatibility is no longer claimed.
+- RPC uses DSH's official `ctx.connection.rpc.handle` / `rpc.call` channel: DSH performs Host/Origin verification and authentication; no anonymous HTTP route or raw fetch fallback; owner-only access.
 - Ledger is scoped by task/session/agent; the model can only record `source:'agent'`. Native answers cannot be reliably observed externally, so no user-sourced records are fabricated.
 - Failure counters are task-scoped; the 3rd identical failure creates a blocker; success resets progress.
 - Settings affect prompts and recovery immediately; save distinguishes in-memory success from disk persistence.
@@ -78,4 +78,4 @@ Delivery reports are built from ledger facts and real outcomes: completion, impo
 
 Existing autonomy, reporting and defaults are preserved. A legacy session `mode` is only used to derive autonomy when no explicit value exists. The old prompt section is withdrawn through replacement/retirement without rewriting history. The previous state file is backed up as `state.v0.3.0.json`. Package ID, storage directory, RPC namespace and plugin identity are unchanged.
 
-Verification: 30 automated tests passed. Real-client question flow, timed/pending and cross-client concurrency were not verified; DSH/Host was not reloaded or restarted. v0.5.0 is not released yet.
+Verification: 31 automated tests passed. The live client was hot-reloaded through DSH's official plugin reload, RPC polling resumed successfully without restarting or closing DSH. Real-client question flow, timed/pending and cross-client concurrency were not verified.

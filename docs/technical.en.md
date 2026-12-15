@@ -39,4 +39,4 @@ States: decided, implemented, verified, unverified, superseded, revoked. Sources
 
 ## Verification
 
-30 automated tests passed. Real-client question flow, timed/pending, cross-client concurrency and final assembled prompt were not verified; DSH/Host was not reloaded or restarted.
+31 automated tests passed. The live client was hot-reloaded through DSH's official plugin reload, restoring the official RPC channel without restarting or closing DSH; real-client question flow, timed/pending and cross-client concurrency remain unverified.

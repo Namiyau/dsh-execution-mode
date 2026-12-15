@@ -8,15 +8,15 @@
 | --- | --- | --- |
 | 当前运行 DSH | `0.3.0-rc.2` | 实测 `Runtime.getVersion` |
 | 上游最新 release | `dsh-v0.3.0-rc.2`（2026-12-14，prerelease） | 上游 releases API |
-| 插件包版本 | `0.5.0`（本地工作树，尚未发布） | 实测 |
+| 插件包版本 | `0.5.0` | 实测 |
 | 插件加载 | bundle enabled、Host 工具 `decision_ledger` 可见、Client slot `execution-autonomy`(41)/`execution-reporting`(42)/`execution-mode`(22) 占用 | 实测 |
 | 配置入口 | 自有 RPC `/dsh-execution-mode`，无 DSH Config schema | 实测 |
 
 ## DSH API 兼容性
 
-| 能力 | 0.2.2-rc.5 ～ 0.3.0-rc.2 | v0.5.0 使用方式 | 证据 |
+| 能力 | 0.3.0-rc.2 ～ 0.3.x（实测 rc.2） | v0.5.0 使用方式 | 证据 |
 | --- | --- | --- | --- |
-| `engines.dsh` | SemVer range；有声明时优先于 peerDependencies | `>=0.2.2-rc.5 <0.4.0-0`，覆盖 0.3.0-rc.x 与 0.3.0 正式版 | 上游 + 实测 |
+| `engines.dsh` | SemVer range；有声明时优先于 peerDependencies；预发布版需与比较器同一 major.minor.patch | `>=0.3.0-rc.2 <0.4.0-0`；用 npm semver 实测 rc.2、0.3.0、0.3.1 通过，0.4.0-0 拒绝 | 上游 + 实测 |
 | `systemPrompt.section()` | `name/order/text/interpolate/complete/replacement/retirement`；同名近 scope 胜；replacement/retirement 受支持 | 三个 section：旧执行段撤回、自主、汇报 | 实测 + 上游 |
 | `system-prompt/assemble` | waterfall，不能增删工具；0.3.0 语义未变 | 不使用改写器 | 实测 + 上游 |
 | `ctx.tools.register/execute` | 0.2.3-alpha.2 起 `setExecutor`→`setRoot`，`getAll` 可用 | 只注册 `decision_ledger` | 实测 |
@@ -26,7 +26,7 @@
 | approval / plan-review | `approval/request` waterfall；intent 不进 timed 投影，永不 pending | 不自动批准、不绕过 | 上游 + 实测 |
 | Agent / Subagent / Fork / Sidechat | `SessionHeader.parentSession/origin/delegationDepth`；`ctx.subagents`；sidechat 实验 | 父子继承按 parentSession；不新建 Agent | 实测 + 上游 |
 | Timeline / Auto-Resume | 实验，默认关；Timeline 有 `timeline/installation`、`timeline/priority` Events；Auto-Resume 有 `sessionAutoResume` Service | 不依赖、不修改配置；记录为未启用 | 上游 |
-| Web RPC / 鉴权 | `connection.admit` / Host-Origin 检查；webServer 路由支持 auth | 仅 loopback + 严格同源；无 Origin 拒绝 | 实测 + 上游 |
+| Web RPC / 鉴权 | `connection.rpc.handle` / `rpc.call`；Connection 统一执行 Host/Origin 检查与认证；handler 获取 owner principal | 官方通道，仅 owner 可读写；不注册匿名 HTTP 路由 | 实测 + 上游 |
 | Client Slot / Portal / 主题 | slot 固定 overflow，需 portal 到 body；主题 token 稳定 | 菜单用 `ReactDOM.createPortal(document.body)`，仅用现有 token | 实测 + 上游 |
 
 ## 功能状态

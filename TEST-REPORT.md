@@ -4,11 +4,12 @@
 
 | 检查 | 结果 |
 | --- | --- |
-| `npm test` | **30 tests：30 passed / 0 failed / 0 skipped** |
+| `npm test` | **31 tests：31 passed / 0 failed / 0 skipped** |
 | `node --check index.js` | 通过 |
 | `git diff --check` | 通过 |
 | 真实客户端问答与最终组装提示词 | 未执行；不作通过声明 |
-| DSH/Host 重载、刷新、重启或热更新 | 未主动执行 |
+| DSH 客户端 | 通过官方 Plugin Manager 热重载插件，未重启、关闭或刷新客户端 |
+| DSH/Host 重启 | 未执行 |
 
 ## v0.5.0 新增行为覆盖
 
@@ -42,13 +43,21 @@
 - 两个菜单互斥；选项选择调用对应 RPC；子 Agent 继承状态下选项禁用；组件卸载后事件监听清理。
 - `docs/ui-preview.html` 已更新为当前两按钮与向上展开设计，不再展示旧执行模式。独立 Playwright 浏览器验证了静态预览：正常窗口菜单向上展开且完全在视口内；420×360 窄窗口下自动固定到视口左上角且内部滚动，边界检查通过；深色/浅色配色下元素结构正常。该检查针对静态预览页，不等同真实 DSH 客户端交互验证。
 
+## v0.5.0 真实客户端验证
+
+- 运行环境：DSH Desktop `0.3.0-rc.2`，插件通过 `link:D:/swf临时/dsh-execution-mode` 安装。
+- 通过 Plugin Manager 官方热重载（先禁用再启用 bundle）加载当前本地代码，**未重启、未关闭、未刷新客户端**。
+- Host 日志出现 `host-ready`（`/dsh-execution-mode` 官方 RPC 通道注册成功）；已打开客户端随后持续产生 `rpc state` 与 `rpc client-ready` 调用，说明官方 `connection.rpc.call` 链路恢复。
+- 由于当前会话的桌面工具拒绝向 DSH 主窗口注入输入，未执行真实鼠标点击验收；菜单选择 RPC 路径由 `client-interaction.test.mjs` 覆盖，Host RPC/权限由 `v050.test.mjs` 覆盖。
+- 热重载期间本会话收到一次自主/汇报提示词 retirement 与重新注册通知；未修改用户设置，未影响会话内容。
+
 ## 明确未验证
 
 - 真实 `ask_user_question` 交互、审批、计划审阅与迟到回复在客户端的最终表现。
 - 旧会话在真实组装后的提示词撤回效果；仅通过 replacement/retirement 源码机制与本地注册检查验证。
 - 跨任务、多会话真实并发与上下文压缩后的账本追溯。
 
-本次未关闭、刷新、重启或重载 DSH/Host，未重启其他插件服务，未修改其他插件、Skill、权限或全局配置。
+本次未关闭、刷新或重启 DSH 客户端，未重启 Host；通过官方 Plugin Manager 热重载了本插件自身，未修改其他插件、Skill、权限或全局配置。
 
 ---
 

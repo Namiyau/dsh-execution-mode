@@ -29,7 +29,6 @@ export const name = 'dsh-execution-mode'
 export const inject = ['tools', 'systemPrompt']
 
 const RPC_CHANNEL = '/dsh-execution-mode'
-const MAX_REQUEST_BYTES = 64 * 1024
 const LEDGER_TOOL = 'decision_ledger'
 const AUTONOMY_SECTION = 'dsh-execution-mode-autonomy'
 const REPORTING_SECTION = 'dsh-execution-mode-reporting'
@@ -52,6 +51,7 @@ export function apply(ctx, config = {}) {
     rpcCalls: 0,
     toolRegistered: false,
     toolsResultSeen: 0,
+    rpcRegistered: false,
     promptSectionsSeen: {},
     timedQuestionsAvailable: false,
   }
@@ -249,6 +249,7 @@ export function apply(ctx, config = {}) {
         blockers: { type: 'array', items: { type: 'object' } },
         report: { type: 'string' },
         advice: { type: 'string' },
+        effect: { type: 'object' },
       },
       required: ['ok', 'action'],
     }
@@ -259,7 +260,7 @@ export function apply(ctx, config = {}) {
         type: 'object',
         additionalProperties: false,
         properties: {
-          action: { type: 'string', enum: ['record', 'update', 'list', 'report', 'blocker', 'resolve-blocker'] },
+          action: { type: 'string', enum: ['record', 'update', 'list', 'report', 'blocker', 'resolve-blocker', 'diagnostics'] },
           id: { type: 'string' },
           question: { type: 'string' },
           options: { type: 'array', items: { type: 'string' } },
@@ -338,6 +339,8 @@ export function apply(ctx, config = {}) {
             const entry = ledger.resolveBlocker(String(args.id ?? ''), 'resolved', args.result ?? '', writeScope(scope))
             return entry ? { ok: true, action: 'resolve-blocker', id: entry.id } : { ok: false, action: 'resolve-blocker', advice: 'unknown blocker id' }
           }
+          case 'diagnostics':
+            return { ok: true, action: 'diagnostics', effect: { ...evidence, taskId: scope.taskId } }
           default:
             return { ok: false, action: String(args?.action ?? ''), advice: 'unknown action' }
         }
@@ -425,42 +428,26 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  function mountRpc(routeCtx) {
-    const webServer = routeCtx.get('webServer')
-    if (!webServer) return
-    const advertised = typeof webServer.getOrigin === 'function' ? String(webServer.getOrigin() ?? '') : ''
-    routeCtx.effect(() => webServer.register({
-      kind: 'prefix',
-      path: RPC_CHANNEL,
-      auth: 'anonymous',
-      handler: async (request, response) => {
-        if (!isLoopbackRequest(request) || !isTrustedOrigin(request, advertised)) {
-          response.writeHead(403); response.end('forbidden'); return
-        }
-        const endpoint = endpointOf(request.url)
-        if (request.method !== 'POST' || endpoint === undefined) {
-          response.writeHead(404); response.end('not found'); return
-        }
-        const mediaType = String(request.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase()
-        if (mediaType !== 'application/json') {
-          response.writeHead(415); response.end('content type must be application/json'); return
-        }
-        let body
-        try { body = await readJsonBody(request) } catch { response.writeHead(400); response.end('body is not JSON'); return }
-        const message = parseEnvelope(body)
-        if (message === undefined || message.method !== endpoint) {
-          response.writeHead(400); response.end('invalid client-request message'); return
-        }
-        evidence.rpcCalls += 1
-        if (endpoint === 'client-ready') evidence.clientSeenAt = Date.now()
-        response.writeHead(200, { 'content-type': 'application/json' })
-        try {
-          response.end(envelopeOf(message.rpcId, await answerRpc(endpoint, message.payload)))
-        } catch (error) {
-          response.end(envelopeOf(message.rpcId, failResult('channel-failed', `channel failed: ${safeError(error)}`)))
-        }
-      },
-    }), 'execution-mode: rpc channel')
+  function mountRpc(scope) {
+    const rpc = scope.connection?.rpc
+    if (!rpc || typeof rpc.handle !== 'function') return
+    rpc.handle(RPC_CHANNEL, async (endpoint, payload, signal, peer) => {
+      // DSH authenticates the Host/Origin and admits the peer before this
+      // handler. Only the owner principal may read or change plugin state.
+      if (peer?.principal?.kind !== 'owner') {
+        return failResult('forbidden', 'execution mode requests require owner access')
+      }
+      if (signal?.aborted) return failResult('aborted', 'request was cancelled')
+      evidence.rpcCalls += 1
+      if (endpoint === 'client-ready') evidence.clientSeenAt = Date.now()
+      try {
+        return await answerRpc(endpoint, payload)
+      } catch (error) {
+        return failResult('channel-failed', `channel failed: ${safeError(error)}`)
+      }
+    })
+    evidence.rpcRegistered = true
+    store.log({ decision: 'host-ready', rpcRegistered: true, channel: RPC_CHANNEL })
   }
 
   async function answerRpc(endpoint, payload) {
@@ -557,6 +544,7 @@ export function apply(ctx, config = {}) {
             hostLoadedAt: evidence.hostLoadedAt,
             clientSeenAt: evidence.clientSeenAt,
             rpcCalls: evidence.rpcCalls,
+            rpcRegistered: evidence.rpcRegistered,
             toolRegistered: evidence.toolRegistered,
             toolsResultSeen: evidence.toolsResultSeen,
             promptSectionsSeen: { ...evidence.promptSectionsSeen },
@@ -584,72 +572,16 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  ctx.inject(['webServer'], (routeCtx) => mountRpc(routeCtx))
+  ctx.inject(['connection'], (routeCtx) => mountRpc(routeCtx))
   ctx.effect(() => () => {
     store.flush()
   })
 }
 
-/* ---------------- HTTP helpers ---------------- */
-
-function isLoopbackRequest(request) {
-  const address = request?.socket?.remoteAddress ?? ''
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
-}
-
-function isTrustedOrigin(request, advertised = '') {
-  const origin = request?.headers?.origin
-  const host = request?.headers?.host
-  if (typeof origin !== 'string' || !origin.length || typeof host !== 'string' || !host.length) return false
-  try {
-    const source = new URL(origin)
-    if (!['http:', 'https:'].includes(source.protocol)) return false
-    if (source.host !== host) return false
-    if (advertised) return source.origin === new URL(advertised).origin
-    return ['127.0.0.1', 'localhost', '[::1]'].includes(source.hostname)
-  } catch { return false }
-}
-
 function okResult(value) { return { ok: true, value } }
 function failResult(code, message) { return { ok: false, error: { code, message, details: {} } } }
 
-function parseEnvelope(value) {
-  if (!isRecord(value) || value.type !== 'client-request') return undefined
-  if (typeof value.rpcId !== 'string' || !value.rpcId.length) return undefined
-  if (typeof value.method !== 'string' || !value.method.length) return undefined
-  return { rpcId: value.rpcId, method: value.method, payload: value.payload }
-}
-
-function envelopeOf(rpcId, result) { return JSON.stringify({ type: 'server-response', rpcId, result }) }
-
 function isRecord(value) { return typeof value === 'object' && value !== null && !Array.isArray(value) }
-
-function endpointOf(url) {
-  if (typeof url !== 'string') return undefined
-  const pathname = url.split('?')[0] ?? ''
-  const prefix = `${RPC_CHANNEL}/`
-  if (!pathname.startsWith(prefix)) return undefined
-  const endpoint = pathname.slice(prefix.length)
-  return /^[A-Za-z0-9_$.-]+$/u.test(endpoint) ? endpoint : undefined
-}
-
-function readJsonBody(request) {
-  return new Promise((resolve, reject) => {
-    const chunks = []
-    const decoder = new TextDecoder()
-    let bytes = 0
-    request.on('data', (chunk) => {
-      bytes += chunk.length
-      if (bytes > MAX_REQUEST_BYTES) { reject(new Error('body too large')); return }
-      chunks.push(decoder.decode(chunk, { stream: true }))
-    })
-    request.on('end', () => {
-      try { chunks.push(decoder.decode()); resolve(JSON.parse(chunks.join(''))) }
-      catch (error) { reject(error instanceof Error ? error : new Error('body is not JSON')) }
-    })
-    request.on('error', () => reject(new Error('request stream failed')))
-  })
-}
 
 function shortId(id) {
   return typeof id === 'string' ? createHash('sha256').update(id).digest('hex').slice(0, 12) : ''
