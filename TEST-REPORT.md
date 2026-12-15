@@ -1,14 +1,25 @@
-# dsh-execution-mode v0.4.1 测试报告
+# dsh-execution-mode v0.5.0 测试报告
 
-日期：2026-12-10 · 环境：DeepSeek Harness Desktop `0.2.3-alpha.2` / Windows / Node `v24.16.0`
+日期：2026-12-15 · 环境：DeepSeek Harness Desktop `0.3.0-rc.2` / Windows / Node `v24.16.0`
 
 | 检查 | 结果 |
 | --- | --- |
-| `npm test` | **19 tests：19 passed / 0 failed / 0 skipped** |
+| `npm test` | **30 tests：30 passed / 0 failed / 0 skipped** |
 | `node --check index.js` | 通过 |
 | `git diff --check` | 通过 |
 | 真实客户端问答与最终组装提示词 | 未执行；不作通过声明 |
 | DSH/Host 重载、刷新、重启或热更新 | 未主动执行 |
+
+## v0.5.0 新增行为覆盖
+
+- RPC 同源校验：无 Origin、外部 Origin、DNS rebinding 被拒绝；合法同源可用。
+- 任务级 tracker 隔离、动态上限、成功重置；账本跨任务读/改/阻塞结算全部被拒绝。
+- 工具 schema 不再暴露 `source`、`taskId`、`id`；模型记录恒为 `agent` 来源与 `decided/unverified` 状态；无用户来源伪造。
+- 设置保存即时影响提示词与恢复逻辑；磁盘持久化失败明确反馈；旧账本按 scope 保留。
+- 诊断输出 Host/Client/RPC/Prompt/工具/事件/持久化与 timed 能力证据。
+- 恢复前端交互测试：Portal、向上展开、窄窗、resize、关闭、互斥、RPC、继承、卸载。
+
+真实客户端问答、timed/pending、跨客户端并发与 Timeline/Auto-Resume 未验证，原因见兼容性矩阵。
 
 ## 覆盖内容
 

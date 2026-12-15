@@ -1,6 +1,6 @@
-# dsh-execution-mode v0.4.0 技术说明
+# dsh-execution-mode v0.5.0 技术说明
 
-> 项目定位：工具选择自由，前台权限交给工具自身；本插件只负责自主、汇报、决策与交付。用户向介绍见 [README](../README.md)。
+> 项目定位：工具选择自由，前台权限交给工具自身；本插件只负责自主、汇报、决策与交付。兼容 DSH 0.2.2-rc.5 ～ 0.3.0-rc.2；详见 [兼容性矩阵](COMPATIBILITY-MATRIX.md)。用户向介绍见 [README](../README.md)。
 
 ## 模块
 
@@ -20,14 +20,14 @@
 
 - `dsh-execution-mode` 段落返回空文本并通过 replacement/retirement 撤回旧执行模式说明，不改写历史会话。
 - `dsh-execution-mode-autonomy` 与 `dsh-execution-mode-reporting` 使用官方 `systemPrompt.section()`；原生自主模式返回空串，完全保留 DSH 原生提问策略。
-- 子 Agent 实时继承父会话自主与汇报模式；`autonomyRevision` 用于使旧决定失效，不取消普通工具调用。
+- 子 Agent 实时继承父会话自主与汇报模式；`revision` 用于使旧决定失效，不取消普通工具调用。
 
-## 决策边界（基于本机 DSH 0.2.3 实证）
+## 决策边界（基于本机 DSH 0.3.0-rc.2 实证）
 
 - `ask_user_question` 是 legacy 阻塞工具，schema 只有 `questions`（id/question/header/options/multi_select），没有 `timeout`、`recommended`、`default` 或来源字段；答案为 `{answers:[{id,selected,custom?}]}`。
 - `askTimed` / `answer` / `pending` / 迟到回复属于 opt-in `mode:'timed'`，当前安装未启用；`pending` 也不代表用户选择。
 - `user-questions/request` 是 waterfall，抢答后答案与人类输入在协议层不可区分；伪造答案会影响计划审阅审批与 `approval/asked`/`approval/decided` 审计。
-- 因此 v0.4.0 不监听/抢答原生问答，不构造用户消息或批准，也不提供无效的等待时间设置。普通自主决策通过提示词 + `decision_ledger` 落实并标明来源为 Agent。
+- 因此 v0.5.0 只观察原生问答 waterfall 的真实答案，不抢答、不构造用户消息或批准。模型写入的决策恒为 `agent` 来源；timed/pending 需用户自行 opt-in，当前环境未启用。
 
 ## 账本
 
@@ -39,4 +39,4 @@
 
 ## 验证
 
-自动化 13 项通过。真实客户端问答链、最终组装提示词与实机跨任务行为未验证；未主动刷新或重启 DSH/Host。
+自动化 30 项通过。真实客户端问答链、timed/pending、跨客户端并发与最终组装提示词未验证；未主动刷新或重启 DSH/Host。

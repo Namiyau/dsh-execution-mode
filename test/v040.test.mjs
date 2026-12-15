@@ -84,24 +84,27 @@ test('errors are classified and identical no-progress failures are capped', () =
   assert.equal(failureSignature('pwsh', { command: 'git status' }, new Error('test failed')), signature)
   assert.equal(tracker.note(signature).exceeded, false)
   assert.equal(tracker.note(signature).exceeded, false)
-  assert.equal(tracker.note(signature).exceeded, false)
   assert.equal(tracker.note(signature).exceeded, true)
-  tracker.note(signature, true)
+  tracker.progress()
   assert.equal(tracker.note(signature).exceeded, false)
 })
 
 test('ledger records decisions with source and status, and keeps blockers separate', () => {
   const ledger = createDecisionLedger({ limit: 5, now: () => 1000 })
-  const decision = ledger.record({ question: '用 JSON', choice: 'JSON', source: 'agent', status: 'decided', assumptions: ['数据量小'] })
+  const scope = { taskId: 'task-1', sessionId: 'session-1', rootId: 'session-1' }
+  const decision = ledger.record({ ...scope, question: '用 JSON', choice: 'JSON', source: 'agent', status: 'decided', assumptions: ['数据量小'] })
   assert.equal(decision.source, 'agent')
   assert.equal(decision.status, 'decided')
   ledger.update(decision.id, { status: 'verified', result: '测试通过' })
   assert.equal(ledger.list()[0].status, 'verified')
   assert.equal(ledger.list()[0].verification, 'unverified')
-  ledger.record({ question: '新方案', choice: 'YAML', source: 'user', supersedes: decision.id })
-  const blocker = ledger.addBlocker({ reason: '需要登录', needsUser: true, kind: 'user-required' })
+  assert.equal(ledger.update(decision.id, { status: 'revoked' }, { taskId: 'other-task' }), null)
+  ledger.record({ ...scope, question: '新方案', choice: 'YAML', source: 'user', supersedes: decision.id })
+  assert.equal(ledger.addBlocker({ reason: '无范围' }), null)
+  const blocker = ledger.addBlocker({ ...scope, reason: '需要登录', needsUser: true, kind: 'user-required' })
   assert.equal(blocker.status, 'open')
-  ledger.resolveBlocker(blocker.id)
+  assert.equal(ledger.resolveBlocker(blocker.id, 'resolved', '', { taskId: 'other-task' }), null)
+  ledger.resolveBlocker(blocker.id, 'resolved', '', scope)
   assert.equal(ledger.blockers({ openOnly: true }).length, 0)
   const report = ledger.report({})
   assert.equal(report.agentDecisions, 1)
@@ -132,7 +135,7 @@ test('v0.3.0 settings and sessions migrate without losing autonomy or reporting'
   assert.equal(store.sessionOverride('legacy').autonomy, AUTONOMY_FROM_MODE['force-background'])
   assert.equal(store.sessionOverride('child').autonomy, AUTONOMY_FROM_MODE.casual)
   assert.equal(store.getLog(5)[0].decision, 'rpc')
-  assert.equal(fs.existsSync(path.join(path.dirname(file), 'state.v0.3.0.json')), true)
+  assert.equal(fs.existsSync(path.join(path.dirname(file), 'state.v0.4.1.json')), true)
   store.dispose()
   const again = createStore({})
   assert.equal(again.sessionOverride('legacy').autonomy, 'autopilot')
@@ -170,7 +173,7 @@ function rpc(env, endpoint, payload = {}) {
     const body = JSON.stringify({ type: 'client-request', rpcId: 'rpc-1', method: endpoint, payload })
     const request = {
       method: 'POST', url: `/dsh-execution-mode/${endpoint}`,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', host: '127.0.0.1', origin: 'http://127.0.0.1' },
       socket: { remoteAddress: '127.0.0.1' },
       on(event, fn) {
         if (event === 'data') queueMicrotask(() => fn(Buffer.from(body)))
@@ -221,7 +224,7 @@ test('decision tool records autonomous source, verifies state, reports and block
   const listed = await run({ action: 'list' }, 'c4')
   assert.equal(listed.entries.length, 1)
   assert.equal(listed.entries[0].sessionId, 'child')
-  assert.equal(listed.entries[0].status, 'verified')
+  assert.equal(listed.entries[0].status, 'unverified')
   const report = await run({ action: 'report' }, 'c5')
   assert.match(report.report, /Agent 自主决策/)
   assert.match(report.report, /需要登录/)

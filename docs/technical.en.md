@@ -1,4 +1,4 @@
-# dsh-execution-mode v0.4.0 — Technical Notes
+# dsh-execution-mode v0.5.0 — Technical Notes
 
 > Position: tools choose themselves; foreground belongs to the computer-use plugins. This plugin only owns autonomy, reporting, decisions and delivery. See the [README](../README.en.md).
 
@@ -20,14 +20,14 @@ Removed: Windows activity probe, PowerShell helper, WCU/Copylee adapters, foregr
 
 - `dsh-execution-mode` registers empty text with replacement/retirement to withdraw old execution-mode guidance; user history is not rewritten.
 - Autonomy/reporting sections use official `systemPrompt.section()`. Native autonomy returns empty text, leaving DSH question policy untouched.
-- Subagents inherit autonomy/reporting live; `autonomyRevision` invalidates stale decisions without cancelling ordinary tools.
+- Subagents inherit autonomy/reporting live; `revision` invalidates stale decisions without cancelling ordinary tools.
 
-## Decision boundary (verified against installed DSH 0.2.3)
+## Decision boundary (verified against installed DSH 0.3.0-rc.2)
 
 - `ask_user_question` is a legacy blocking tool: `questions` with id/question/header/options/multi_select only; no timeout, recommended, default or source field. Answers are `{answers:[{id,selected,custom?}]}`.
 - `askTimed`, `answer`, pending and late replies require opt-in `mode:'timed'`, not active here; pending never means a user choice.
 - `user-questions/request` is a waterfall. Claiming an answer is indistinguishable from a human answer and can affect plan review and approval audit records.
-- Therefore v0.4.0 never claims native question answers, forges messages or approvals, or offers a nonfunctional wait-time setting. Autonomous ordinary decisions are expressed through prompts plus `decision_ledger` with source `agent`.
+- v0.5.0 only observes real answers from the native waterfall; it never claims, forges messages or approvals. Model records are always `agent`-sourced; timed/pending requires user opt-in and is not enabled here.
 
 ## Ledger
 
@@ -39,4 +39,4 @@ States: decided, implemented, verified, unverified, superseded, revoked. Sources
 
 ## Verification
 
-13 automated tests passed. Real-client question flow, final assembled prompt and cross-task behavior were not verified; DSH/Host was not reloaded or restarted.
+30 automated tests passed. Real-client question flow, timed/pending, cross-client concurrency and final assembled prompt were not verified; DSH/Host was not reloaded or restarted.

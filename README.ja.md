@@ -12,13 +12,14 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.4.1-5b7cfa?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-13%20passed-2fbf8f?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-30%20passed-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.4.0">ダウンロード</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases">ダウンロード（最新公開版）</a> ·
   <a href="docs/technical.ja.md">技術資料</a> ·
+  <a href="docs/COMPATIBILITY-MATRIX.md">互換性マトリクス</a> ·
   <a href="CHANGELOG.md">更新履歴</a> ·
   <a href="TEST-REPORT.md">テスト報告</a>
 </p>
@@ -26,6 +27,16 @@
 ---
 
 ## 中核
+
+### v0.5.0 互換性監査
+
+- DSH `0.2.2-rc.5` ～ `0.3.0-rc.2` をサポート。`engines.dsh` 上限を `0.4.0-0` に拡張。
+- RPC は信頼できる同一オリジンのみ許可。Origin 欠落・偽装・DNS rebinding を拒否。
+- 帳簿はタスク/Session/Agent で厳格分離。モデルは `source:'agent'` のみ記録可能。原生回答は外部から確実に観測できないため、ユーザー来源は偽造しません。
+- エラー計数はタスク単位。同種失敗 3 回で阻塞を記録し、成功でリセット。
+- 設定はプロンプトと回復動作に即時反映。保存時にメモリ成功とディスク永続化を明確に区別。
+- 診断は Host/Client/RPC/プロンプト/ツール/イベント/永続化の実測証拠を表示し、未検証は未検証と表示。
+- 実装 DSH 0.3.0-rc.2 の `ask_user_question` は legacy（timeout なし）。timed/pending は opt-in が必要で、回答を偽造しない。
 
 **本プラグインはツールの実行方法を管理しません。-Agent がユーザー介入を必要とするか、どう自律的に進めるか、いつ報告するか-を管理します。**
 
@@ -53,7 +64,7 @@ Yu-tao-Li、Copylee、DoYourWeb、Playwright などは各自のフォアグラ�
 
 DSH の安全承認、権限拡大、パスワード/認証コード/ログイン、課金、不可逆変更、範囲外操作、明示的な待機要求、核心成果を変える不明点はユーザー介入を残します。安全な代替がなければ阻塞を記録し、他の独立作業を進めます。
 
-DSH 0.2.3 の `ask_user_question` は legacy ブロッキングツールで、信頼できる非阻塞決着機構や「Agent 判断」来源フィールドがありません。ユーザー回答を偽造せず、プロンプト階層と `decision_ledger` ツールで記録します。
+DSH 0.3.0-rc.2 の `ask_user_question` は legacy ブロッキングツールのまま。timed/pending は明示的な opt-in が必要で、タイムアウトは同意ではありません。ユーザー回答を偽造せず、プロンプト階層と `decision_ledger` ツールで記録します。
 
 ## 帳簿と納品
 
@@ -67,4 +78,4 @@ DSH 0.2.3 の `ask_user_question` は legacy ブロッキングツールで、�
 
 既存の自律モード・レポートモード・既定設定は保持。旧 session `mode` は明示的な自律設定がない場合のみ従来の変換表で推定します。旧プロンプト段落は replacement/retirement で撤回し、履歴は書き換えません。旧状態ファイルは `state.v0.3.0.json` にバックアップします。パッケージ ID・保存先・RPC 名前空間・プラグイン識別子は不変です。
 
-検証：自動テスト 13 件すべて成功。実クライアント動作は未検証、DSH/Host の再読み込み・再起動は行っていません。
+検証：自動テスト 30 件すべて成功。実クライアントの質問フロー、timed/pending、クライアント間並行は未検証。DSH/Host の再読み込み・再起動は行っていません。v0.5.0 は未公開です。

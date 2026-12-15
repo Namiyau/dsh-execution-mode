@@ -1,4 +1,4 @@
-# dsh-execution-mode v0.4.0 技術ノート
+# dsh-execution-mode v0.5.0 技術ノート
 
 > 中核：ツール選択は各ツールに委ね、フォアグラウンドは各电脑操作プラグインの担当。本プラグインは自律・レポート・判断・納品だけを扱います。[README](../README.ja.md) 参照。
 
@@ -20,14 +20,14 @@
 
 - `dsh-execution-mode` は空テキストと replacement/retirement で旧実行モード案内を撤回し、履歴は書き換えません。
 - 自律/レポート段落は公式 `systemPrompt.section()` を使用。ネイティブ自律は空文字で DSH の質問方針をそのまま維持します。
-- 子 Agent は自律/レポートをリアルタイム継承。`autonomyRevision` で古い判断を失効させますが、普通のツール呼び出しは中止しません。
+- 子 Agent は自律/レポートをリアルタイム継承。`revision` で古い判断を失効させますが、普通のツール呼び出しは中止しません。
 
-## 判断境界（実装 DSH 0.2.3 で検証）
+## 判断境界（実装 DSH 0.3.0-rc.2 で検証）
 
 - `ask_user_question` は legacy ブロッキングツール。schema は id/question/header/options/multi_select のみで、timeout・recommended・default・来源フィールドはありません。回答は `{answers:[{id,selected,custom?}]}`。
 - `askTimed` / `answer` / pending / 迟到返信は opt-in `mode:'timed'` で現在は無効。pending はユーザー選択ではありません。
 - `user-questions/request` は waterfall。代替回答は人間答案と区別できず、計画レビューや承認監査に影響します。
-- したがって v0.4.0 は原生質問に代答せず、ユーザーメッセージや承認を偽造せず、機能しない待機時間設定も提供しません。普通判断はプロンプトと `decision_ledger`（来源 `agent`）で記録します。
+- v0.5.0 は原生 waterfall の実際の回答のみを観察し、代答・偽造はしません。モデルの記録は常に `agent` 来源。timed/pending はユーザー設定で有効化が必要で、現環境では未使用です。
 
 ## 帳簿
 
@@ -39,4 +39,4 @@
 
 ## 検証
 
-自動テスト 13 件成功。実クライアントの質問フロー、最終组装プロンプト、タスク間動作は未検証。DSH/Host の再読み込み・再起動は行っていません。
+自動テスト 30 件成功。実クライアントの質問フロー、timed/pending、クライアント間並行、最終组装プロンプトは未検証。DSH/Host の再読み込み・再起動は行っていません。

@@ -62,6 +62,9 @@ window.__ModuleLoader__.load({
       'settings.notice': 'v0.4.0 起不再提供智能前台、后台优先或强制后台保护。',
       'settings.ledgerStats': '决策 {decisions} 项 · 阻塞 {blockers} 项',
       'settings.ledgerRow': '{time} · {source} · {choice}（{status}）',
+      'settings.effectOn': '已证实',
+      'settings.effectOff': '未验证',
+      'settings.saveFailed': '保存未写入磁盘：{error}',
     }
     const EN = {
       'amenu.title': 'Autonomy',
@@ -106,6 +109,9 @@ window.__ModuleLoader__.load({
       'settings.notice': 'Since v0.4.0 this plugin no longer provides Smart, Background-first or Force-background protection.',
       'settings.ledgerStats': '{decisions} decisions · {blockers} blockers',
       'settings.ledgerRow': '{time} · {source} · {choice} ({status})',
+      'settings.effectOn': 'verified',
+      'settings.effectOff': 'unverified',
+      'settings.saveFailed': 'Not persisted: {error}',
     }
 
     const CSS = `
@@ -217,12 +223,30 @@ window.__ModuleLoader__.load({
 
       function useStateFor(sessionId) {
         const [state, setState] = useState(null)
+        const mountedRef = useRef(true)
+        const revisionRef = useRef('')
         const refresh = useCallback(async () => {
           if (typeof sessionId !== 'string' || !sessionId) return
           const value = await rpcCall('state', { sessionId })
+          if (!mountedRef.current) return
+          revisionRef.current = value?.revision ?? ''
           setState(value ?? { autonomy: 'your-call', reporting: 'quiet', inherited: false })
         }, [sessionId])
-        useEffect(() => { refresh() }, [refresh])
+        useEffect(() => {
+          mountedRef.current = true
+          refresh()
+          rpcCall('client-ready', { sessionId })
+          const timer = setInterval(async () => {
+            if (!mountedRef.current) return
+            const value = await rpcCall('state', { sessionId })
+            if (!mountedRef.current || !value) return
+            if ((value.revision ?? '') !== revisionRef.current) {
+              revisionRef.current = value.revision ?? ''
+              setState(value)
+            }
+          }, 2000)
+          return () => { mountedRef.current = false; clearInterval(timer) }
+        }, [refresh, sessionId])
         return [state, setState, refresh]
       }
 
@@ -266,10 +290,11 @@ window.__ModuleLoader__.load({
           const above = rect.top - gap - safe
           const below = viewportHeight - rect.bottom - gap - safe
           const upward = above >= below
-          const maxHeight = Math.max(80, Math.min(estimated, upward ? above : below, viewportHeight - safe * 2))
+          const available = Math.max(1, Math.min(upward ? above : below, viewportHeight - safe * 2))
+          const maxHeight = Math.max(1, Math.min(estimated, available))
           const next = upward
             ? { side: 'top', left, bottom: Math.max(safe, viewportHeight - rect.top + gap), width: actualWidth, maxHeight }
-            : { side: 'bottom', left, top: Math.min(rect.bottom + gap, viewportHeight - safe - 80), width: actualWidth, maxHeight }
+            : { side: 'bottom', left, top: Math.max(safe, Math.min(rect.bottom + gap, viewportHeight - safe - 1)), width: actualWidth, maxHeight }
           setPlacement((previous) => {
             if (previous && Object.keys(next).every((key) => previous[key] === next[key])) return previous
             return next
@@ -297,6 +322,13 @@ window.__ModuleLoader__.load({
             setOpen(false)
           }
           const onResize = () => place()
+          const observer = typeof globalThis.ResizeObserver === 'function'
+            ? new globalThis.ResizeObserver(() => place())
+            : null
+          if (observer && triggerRef.current) {
+            observer.observe(triggerRef.current)
+            if (triggerRef.current.parentElement) observer.observe(triggerRef.current.parentElement)
+          }
           document.addEventListener('keydown', onKey, true)
           document.addEventListener('mousedown', onPointer, true)
           globalThis.addEventListener?.('resize', onResize)
@@ -307,6 +339,7 @@ window.__ModuleLoader__.load({
             document.removeEventListener('mousedown', onPointer, true)
             globalThis.removeEventListener?.('resize', onResize)
             globalThis.removeEventListener?.('scroll', onScroll, true)
+            observer?.disconnect()
             unregister()
             releaseMenu(id)
           }
@@ -440,13 +473,21 @@ window.__ModuleLoader__.load({
         const [settings, setSettings] = useState(null)
         const [diagnostics, setDiagnostics] = useState(null)
         const [saved, setSaved] = useState(false)
+        const [saveError, setSaveError] = useState('')
+        const mountedRef = useRef(true)
         const load = useCallback(async () => {
+          rpcCall('client-ready', {})
           const [s, d] = await Promise.all([rpcCall('settings', {}), rpcCall('diagnostics', { limit: 30 })])
+          if (!mountedRef.current) return
           if (s) setSettings({ ...s, retryText: String(s.noProgressRetryLimit ?? 3) })
           if (d) setDiagnostics(d)
         }, [])
-        useEffect(() => { load() }, [load])
-        const patch = (values) => { setSettings((previous) => ({ ...previous, ...values })); setSaved(false) }
+        useEffect(() => {
+          mountedRef.current = true
+          load()
+          return () => { mountedRef.current = false }
+        }, [load])
+        const patch = (values) => { setSettings((previous) => ({ ...previous, ...values })); setSaved(false); setSaveError('') }
         const save = async () => {
           const payload = { ...settings, noProgressRetryLimit: Number(settings.retryText) }
           delete payload.retryText
@@ -454,9 +495,22 @@ window.__ModuleLoader__.load({
           delete payload.reportings
           delete payload.settingsVersion
           const value = await rpcCall('save-settings', { settings: payload })
-          if (value) { setSaved(true); await load() }
+          if (!mountedRef.current) return
+          if (value?.persisted === false) setSaveError(value.writeError || 'persist-failed')
+          else if (value) setSaved(true)
+          await load()
         }
         const ledger = diagnostics?.ledger ?? {}
+        const effect = diagnostics?.effect ?? {}
+        const checks = [
+          ['host', true],
+          ['client', effect.clientSeenAt > 0],
+          ['rpc', effect.rpcCalls > 0],
+          ['prompt', Object.keys(effect.promptSectionsSeen ?? {}).length > 0],
+          ['tool', effect.toolRegistered === true],
+          ['events', effect.toolsResultSeen > 0],
+          ['persist', effect.persistenceOk !== false],
+        ]
         return h('div', { className: 'dem-set' },
           h('p', { className: 'dem-set-desc' }, translate('settings.desc')),
           h('p', { className: 'dem-set-desc' }, translate('settings.notice')),
@@ -483,6 +537,7 @@ window.__ModuleLoader__.load({
           ) : h('p', { className: 'dem-set-desc' }, translate(lastRpcError ? 'settings.failed' : 'settings.loading')),
           h('section', { className: 'dem-card' },
             h('h3', { className: 'dem-card-title' }, translate('settings.recordView')),
+            h('div', { className: 'dem-row-hint' }, checks.map(([key, ok]) => `${key}:${ok ? translate('settings.effectOn') : translate('settings.effectOff')}`).join(' · ')),
             h('div', { className: 'dem-row' },
               h('div', { className: 'dem-row-hint' }, translate('settings.ledgerStats', { decisions: ledger.decisions?.length ?? 0, blockers: ledger.blockers?.length ?? 0 })),
               h('button', { type: 'button', className: 'dem-btn', onClick: load }, translate('settings.refresh'))),
@@ -497,7 +552,8 @@ window.__ModuleLoader__.load({
           ),
           settings ? h('div', { className: 'dem-actions' },
             h('button', { type: 'button', className: 'dem-btn', 'data-primary': 'true', onClick: save }, translate('settings.save')),
-            saved ? h('span', { className: 'dem-flash' }, translate('settings.saved')) : null) : null,
+            saved ? h('span', { className: 'dem-flash' }, translate('settings.saved')) : null,
+            saveError ? h('span', { className: 'dem-error' }, translate('settings.saveFailed', { error: saveError })) : null) : null,
         )
       }
 

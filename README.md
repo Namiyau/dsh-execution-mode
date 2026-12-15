@@ -14,15 +14,16 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.4.1-5b7cfa?style=flat-square">
-  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5%20%2F%200.2.3-6b7280?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-13%20passed-2fbf8f?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
+  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.2--rc.5--0.3.0--rc.2-6b7280?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-30%20passed-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.4.0">下载</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases">下载（最新已发布版）</a> ·
   <a href="docs/technical.md">技术文档</a> ·
+  <a href="docs/COMPATIBILITY-MATRIX.md">兼容性矩阵</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="TEST-REPORT.md">测试报告</a> ·
   <a href="https://github.com/Namiyau/dsh-execution-mode/issues">反馈</a>
@@ -32,9 +33,19 @@
 
 ## 核心定位
 
+### v0.5.0 兼容性审计
+
+- 适配 DSH `0.2.2-rc.5` 至 `0.3.0-rc.2`（`engines.dsh` 上限扩到 `0.4.0-0`），不靠空泛声明。
+- RPC 只允许受信任同源请求；无 Origin、伪造 Origin 与 DNS rebinding 均被拒绝。
+- 决策账本按任务/Session/Agent 严格隔离；模型只能记录 `source:'agent'`。由于原生问答 waterfall 无法被外部可靠观察，本插件不生成用户来源记录，避免伪造。
+- 错误计数按任务隔离，默认第 3 次同类失败即记录阻塞；成功结果会重置当前任务计数。
+- 设置即时影响提示词与恢复行为；保存时区分“内存已改”与“磁盘已持久化”。
+- 诊断显示 Host/Client/RPC/Prompt/工具/事件/持久化的实测证据；未验证项明确标注。
+- DSH 0.3.0-rc.2 的 `ask_user_question` 仍为 legacy（无 `timeout`）；timed/pending 需要用户自行 opt-in，本插件不伪造答案、不绕过审批。
+
 **本插件不再管理工具如何执行，而是管理 Agent 是否需要用户介入、如何自主推进任务以及什么时候汇报。**
 
-Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前后台执行、输入保护和授权机制。v0.4.0 退出工具执行管理，避免重复实现和插件间冲突。
+Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前后台执行、输入保护和授权机制。自 v0.4.0 起本插件退出工具执行管理，避免重复实现和插件间冲突。
 
 > 升级必读：旧版提供的智能前台、后台优先、强制后台保护不再由本插件提供。请使用各电脑操控插件自身设置。本插件不接管、不修改其他插件、Skill、权限或全局配置。
 
@@ -58,7 +69,7 @@ Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前�
 
 以下情况保留用户介入：DSH 原生安全审批、扩大权限、密码/验证码/登录、费用与购买、不可逆数据修改、超出任务范围的重要操作、用户明确要求等待的事项、无法推断且会改变核心成果的需求。无人值守时优先寻找合法替代方案；没有替代则记录阻塞并推进其他独立工作。
 
-当前 DSH 0.2.3 的 `ask_user_question` 是 legacy 阻塞工具，没有可靠的非阻塞自动结算接口；答案结构也没有“Agent 自主决策”来源字段。因此本插件**不伪造用户答案**，而是用提示词分层 + `decision_ledger` 工具记录真实决策。
+当前 DSH 0.3.0-rc.2 的 `ask_user_question` 仍为 legacy 阻塞工具（无 `timeout`）；timed/pending 需要配置 opt-in，且超时不等于同意。因此本插件**不伪造用户答案**，而是用提示词分层 + `decision_ledger` 工具记录真实决策；用户来源只由原生问答 waterfall 观察到的真实答案产生。
 
 ## 决策账本与交付
 
@@ -75,4 +86,4 @@ Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前�
 - 旧状态文件会自动备份为 `state.v0.3.0.json`，支持回退。
 - 包 ID、存储目录、RPC 命名空间与插件标识保持不变。
 
-验证：13 项自动化测试全部通过；真实客户端行为与 v0.3.0 历史会话的最终组装提示词未做实机验证。未重载、刷新或重启 DSH/Host。详见[测试报告](TEST-REPORT.md)。
+验证：30 项自动化测试全部通过；尚未发布 v0.5.0 Release。真实客户端问答、timed 提问与跨客户端并发未实机验证。未重载、刷新或重启 DSH/Host。详见[测试报告](TEST-REPORT.md)与[兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)。

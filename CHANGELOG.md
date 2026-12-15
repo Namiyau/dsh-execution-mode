@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0 — 2026-12-15
+
+> 全面兼容性审计与功能升级；基于实际运行 DSH 0.3.0-rc.2，不重启/刷新 DSH/Host，不修改其他插件、Skill、权限或全局配置。
+
+- `engines.dsh` 扩为 `>=0.2.2-rc.5 <0.4.0-0`，覆盖 0.3.0-rc.x 与 0.3.0 正式版；文档同步为实测版本。
+- RPC 改为严格 loopback + 同源 Origin 校验，无 Origin、外部 Origin、DNS rebinding 均拒绝；写操作不再可被本机任意进程调用。
+- 决策账本按 task/session/root/agent 严格隔离；模型工具不再接受 `source`、`taskId`、自定义 `id` 或 `verified` 状态。原生问答 waterfall 无法被外部可靠观察，因此不生成用户来源记录，避免伪造。
+- 错误恢复改为任务级 tracker：按任务隔离、动态读取重试上限、默认第 3 次失败记录阻塞、成功结果重置计数；不拦截或重放工具。
+- 设置项 `autoOrdinaryDecisions`、`assumeForNonCritical`、`continueAfterBlocker`、`activeErrorRecovery` 真正作用于提示词和恢复逻辑；`noProgressRetryLimit`、`ledgerLimit`、保留期动态生效。
+- `save-settings` 区分内存保存与磁盘持久化；写入失败明确返回错误；账本清理改为按会话范围。
+- 诊断新增真实生效证据：Host/Client/RPC/提示词段落/工具注册/结果事件/持久化/timed 能力；未验证项保持未验证。
+- 客户端读取 revision 并轮询同步多客户端状态；菜单加入 ResizeObserver、极端视口 clamp 与卸载保护。
+- 恢复并新增 11 项 v0.5.0 行为测试；全套 30 项通过。
+- 新增 [兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)；三语 README 与技术文档统一版本、下载链接和测试数量。
+
+未验证：真实客户端问答与 timed/pending、跨客户端并发、Timeline/Auto-Resume 实验接口。未发布、未推送。
+
 ## 0.4.1 — 2026-12-10
 
 > UI 回归修复，不回退 v0.4.0 架构；不发布、不推送。

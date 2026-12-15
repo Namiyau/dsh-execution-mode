@@ -12,13 +12,14 @@ Lightweight autonomy and reporting control for DeepSeek Harness.</p>
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.4.1-5b7cfa?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-13%20passed-2fbf8f?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-30%20passed-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Namiyau/dsh-execution-mode/releases/tag/v0.4.0">Download</a> ·
+  <a href="https://github.com/Namiyau/dsh-execution-mode/releases">Download (latest released)</a> ·
   <a href="docs/technical.en.md">Technical notes</a> ·
+  <a href="docs/COMPATIBILITY-MATRIX.md">Compatibility matrix</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="TEST-REPORT.md">Test report</a>
 </p>
@@ -26,6 +27,16 @@ Lightweight autonomy and reporting control for DeepSeek Harness.</p>
 ---
 
 ## Core position
+
+### v0.5.0 compatibility audit
+
+- Supports DSH `0.2.2-rc.5` through `0.3.0-rc.2`; `engines.dsh` upper bound widened to `0.4.0-0`.
+- RPC accepts only trusted same-origin requests; missing/foreign Origin and DNS rebinding are rejected.
+- Ledger is scoped by task/session/agent; the model can only record `source:'agent'`. Native answers cannot be reliably observed externally, so no user-sourced records are fabricated.
+- Failure counters are task-scoped; the 3rd identical failure creates a blocker; success resets progress.
+- Settings affect prompts and recovery immediately; save distinguishes in-memory success from disk persistence.
+- Diagnostics show verified Host/Client/RPC/prompt/tool/event/persistence evidence; unverified stays unverified.
+- Installed DSH 0.3.0-rc.2 still exposes legacy `ask_user_question` (no `timeout`); timed/pending needs opt-in and is never fabricated.
 
 **This plugin no longer manages how tools execute. It manages whether the agent needs user involvement, how it advances work autonomously, and when it reports.**
 
@@ -53,7 +64,7 @@ Autopilot decides ordinary technical choices. It trusts only machine-readable re
 
 User involvement remains for DSH security approvals, expanded permissions, passwords/codes/sign-in, purchases, irreversible changes, out-of-scope operations, explicit wait requests, and unknowable changes to core deliverables. Without a safe alternative, record a blocker and continue independent work.
 
-DSH 0.2.3 exposes `ask_user_question` as a legacy blocking tool with no reliable non-blocking settlement, and its answer schema has no "agent decision" source field. This plugin therefore never fabricates user answers; it uses prompt layering plus the `decision_ledger` tool.
+DSH 0.3.0-rc.2 still exposes `ask_user_question` as a legacy blocking tool; timed/pending requires explicit opt-in and timeout is not consent. This plugin never fabricates user answers; it uses prompt layering plus the `decision_ledger` tool.
 
 ## Ledger and delivery
 
@@ -67,4 +78,4 @@ Delivery reports are built from ledger facts and real outcomes: completion, impo
 
 Existing autonomy, reporting and defaults are preserved. A legacy session `mode` is only used to derive autonomy when no explicit value exists. The old prompt section is withdrawn through replacement/retirement without rewriting history. The previous state file is backed up as `state.v0.3.0.json`. Package ID, storage directory, RPC namespace and plugin identity are unchanged.
 
-Verification: 13 automated tests passed. Real-client behavior was not verified; DSH/Host was not reloaded or restarted.
+Verification: 30 automated tests passed. Real-client question flow, timed/pending and cross-client concurrency were not verified; DSH/Host was not reloaded or restarted. v0.5.0 is not released yet.

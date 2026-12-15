@@ -21,7 +21,7 @@ import {
   reportingSummary,
 } from './lib/policy.js'
 import { createStore } from './lib/store.js'
-import { classifyError, createNoProgressTracker, failureSignature } from './lib/decision.js'
+import { chooseOption, classifyError, classifyQuestion, createTrackerRegistry, failureSignature } from './lib/decision.js'
 import { createDecisionLedger } from './lib/ledger.js'
 import { buildDeliveryReport } from './lib/delivery.js'
 
@@ -43,7 +43,18 @@ export function apply(ctx, config = {}) {
     persist: () => store.setLedger(ledger.snapshot()),
   })
   ledger.load(store.ledger)
-  const tracker = createNoProgressTracker(store.settings.noProgressRetryLimit)
+  const trackers = createTrackerRegistry(() => settings().noProgressRetryLimit)
+  /** rootSessionId -> current task id; a turn defines one task. */
+  const activeTasks = new Map()
+  const evidence = {
+    hostLoadedAt: Date.now(),
+    clientSeenAt: 0,
+    rpcCalls: 0,
+    toolRegistered: false,
+    toolsResultSeen: 0,
+    promptSectionsSeen: {},
+    timedQuestionsAvailable: false,
+  }
   /** sessionId -> autonomy revision string; subagents compose parent revisions. */
   const revisions = new Map()
   let lastRpcLog = { endpoint: '', at: 0 }
@@ -116,7 +127,51 @@ export function apply(ctx, config = {}) {
   function bumpRevision(sessionId) {
     if (typeof sessionId !== 'string' || !sessionId) return
     revisions.set(sessionId, createHash('sha256').update(`${sessionId}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 12))
-    tracker.clear()
+  }
+
+  function beginTask(sessionId) {
+    const root = rootSessionId(sessionId)
+    if (!root) return ''
+    const previous = activeTasks.get(root)
+    if (previous) return previous
+    const id = `${root}:turn:${createHash('sha256').update(`${root}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 8)}`
+    activeTasks.set(root, id)
+    store.setTask({ id, rootId: root, sessionId, status: 'active', startedAt: Date.now(), endedAt: null })
+    return id
+  }
+
+  function taskIdFor(sessionId) {
+    const root = rootSessionId(sessionId)
+    return activeTasks.get(root) ?? `${root}:implicit`
+  }
+
+  function endTask(sessionId, status = 'completed') {
+    const root = rootSessionId(sessionId)
+    const id = activeTasks.get(root)
+    if (id) {
+      const task = store.getTask(id)
+      // A subagent's turn end must not end the parent task it belongs to.
+      if (task && task.sessionId !== sessionId) return
+      if (task) store.setTask({ ...task, status, endedAt: Date.now() })
+      trackers.drop(id)
+      activeTasks.delete(root)
+    }
+  }
+
+  function scopeFor(exec) {
+    const sessionId = exec?.agent?.session?.id ?? ''
+    const rootId = rootSessionId(sessionId)
+    return {
+      taskId: taskIdFor(sessionId),
+      sessionId,
+      rootId,
+      agentId: String(exec?.agent?.name ?? exec?.agent?.id ?? ''),
+    }
+  }
+
+  /** Same-task descendants may update decisions; reads remain session-scoped. */
+  function writeScope(scope) {
+    return { taskId: scope.taskId, rootId: scope.rootId }
   }
 
   function forEachLiveSession(fn) {
@@ -162,6 +217,7 @@ export function apply(ctx, config = {}) {
     text: (context) => {
       const session = assembleSession(context)
       const autonomy = autonomyOfSession(session)
+      evidence.promptSectionsSeen[AUTONOMY_SECTION] = Date.now()
       return buildAutonomyPrompt(autonomy, settings())
     },
   })
@@ -172,12 +228,16 @@ export function apply(ctx, config = {}) {
     interpolate: false,
     replacement: '汇报模式设置已更新：以下约束取代先前同名的汇报说明。',
     retirement: '汇报模式约束已停用，恢复默认汇报行为。',
-    text: (context) => buildReportingPrompt(reportingOfSession(assembleSession(context))),
+    text: (context) => {
+      evidence.promptSectionsSeen[REPORTING_SECTION] = Date.now()
+      return buildReportingPrompt(reportingOfSession(assembleSession(context)))
+    },
   })
 
   /* ---------------- decision ledger tool ---------------- */
 
   function registerTool() {
+    evidence.toolRegistered = true
     const outputSchema = {
       type: 'object',
       additionalProperties: false,
@@ -205,60 +265,77 @@ export function apply(ctx, config = {}) {
           options: { type: 'array', items: { type: 'string' } },
           choice: { type: 'string' },
           recommended: { type: 'boolean' },
-          source: { type: 'string', enum: ['agent', 'user', 'native-tool'] },
           basis: { type: 'string' },
           assumptions: { type: 'array', items: { type: 'string' } },
           risk: { type: 'string' },
           reversible: { type: 'boolean' },
-          status: { type: 'string', enum: ['decided', 'implemented', 'verified', 'unverified', 'superseded', 'revoked'] },
-          verification: { type: 'string' },
           result: { type: 'string' },
           reason: { type: 'string' },
           kind: { type: 'string' },
           needsUser: { type: 'boolean' },
-          taskId: { type: 'string' },
         },
         required: ['action'],
       },
       output: { schema: outputSchema, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
       async execute(args, exec) {
-        const sessionId = exec?.agent?.session?.id ?? ''
-        const taskId = typeof args.taskId === 'string' && args.taskId ? args.taskId : rootSessionId(sessionId)
-        const common = { sessionId, taskId, agentId: String(exec?.agent?.name ?? exec?.agent?.id ?? '') }
-        store.log({ decision: 'ledger-tool', session: shortId(sessionId), action: args?.action ?? '' })
+        const scope = scopeFor(exec)
+        store.log({ decision: 'ledger-tool', session: shortId(scope.sessionId), task: shortId(scope.taskId), action: args?.action ?? '' })
         switch (args?.action) {
           case 'record': {
             if (!args.question || !args.choice) return { ok: false, action: 'record', advice: 'question and choice are required' }
-            if (args.source === 'user' && !settings().recordImportantDecisions) {
+            if (!settings().recordImportantDecisions) {
               return { ok: false, action: 'record', advice: 'decision recording is disabled' }
             }
-            const entry = ledger.record({ ...common, ...args, revision: revisionForSessionId(sessionId) })
+            const classification = classifyQuestion(args.question, settings())
+            if (!settings().autoOrdinaryDecisions && classification.autoEligible) {
+              return { ok: false, action: 'record', advice: 'ordinary autonomous decisions are disabled by settings' }
+            }
+            const recommended = chooseOption(
+              (Array.isArray(args.options) ? args.options : []).map((label) => ({ label })),
+              classification.reason,
+            )
+            const entry = ledger.record({
+              ...scope,
+              question: args.question,
+              options: Array.isArray(args.options) ? args.options : [],
+              choice: args.choice,
+              recommended: recommended.recommended && recommended.choice?.label === args.choice,
+              source: 'agent',
+              basis: args.basis ?? classification.reason,
+              assumptions: args.assumptions,
+              risk: args.risk,
+              reversible: args.reversible,
+              status: 'decided',
+              verification: 'unverified',
+              result: args.result,
+              revision: revisionForSessionId(scope.sessionId),
+            })
             return { ok: true, action: 'record', id: entry.id }
           }
           case 'update': {
-            const entry = ledger.update(String(args.id ?? ''), args)
+            const entry = ledger.update(String(args.id ?? ''), { ...args, status: args.status === 'verified' ? 'unverified' : args.status }, writeScope(scope))
             return entry ? { ok: true, action: 'update', id: entry.id } : { ok: false, action: 'update', advice: 'unknown decision id' }
           }
           case 'list':
-            return { ok: true, action: 'list', entries: ledger.list({ taskId, sessionId }) }
+            return { ok: true, action: 'list', entries: ledger.list(scope) }
           case 'report': {
-            const report = ledger.report({ taskId, sessionId })
+            const report = ledger.report(scope)
             return {
               ok: true, action: 'report', report: buildDeliveryReport({
                 ledger: report,
                 deliverables: typeof args.result === 'string' ? [args.result] : [],
-                assumptions: ledger.list({ taskId }).flatMap((entry) => entry.assumptions ?? []),
+                assumptions: ledger.list(scope).flatMap((entry) => entry.assumptions ?? []),
               }),
               blockers: report.blockers,
             }
           }
           case 'blocker': {
             if (!args.reason) return { ok: false, action: 'blocker', advice: 'reason is required' }
-            const entry = ledger.addBlocker({ ...common, ...args })
+            const entry = ledger.addBlocker({ ...scope, reason: args.reason, kind: args.kind, needsUser: args.needsUser })
             return { ok: true, action: 'blocker', id: entry.id }
           }
           case 'resolve-blocker': {
-            const entry = ledger.resolveBlocker(String(args.id ?? ''), 'resolved', args.result ?? '')
+            const entry = ledger.resolveBlocker(String(args.id ?? ''), 'resolved', args.result ?? '', writeScope(scope))
             return entry ? { ok: true, action: 'resolve-blocker', id: entry.id } : { ok: false, action: 'resolve-blocker', advice: 'unknown blocker id' }
           }
           default:
@@ -271,42 +348,63 @@ export function apply(ctx, config = {}) {
   /* ---------------- non-blocking event observers ---------------- */
 
   ctx.on('tools/result', (exec, result) => {
-    if (!result || result.isError !== true) return
-    const signature = failureSignature(exec?.name, exec?.arguments, result.error?.message ?? result.error)
+    evidence.toolsResultSeen += 1
+    if (!result) return
+    if (result.isError !== true) {
+      trackers.for(taskIdFor(exec?.agent?.session?.id))?.progress()
+      return
+    }
+    if (!settings().activeErrorRecovery) return
+    const scope = scopeFor(exec)
+    const tracker = trackers.for(scope.taskId)
+    if (!tracker) return
+    const signature = failureSignature(exec?.name, exec?.arguments, result.error?.message ?? result.error, scope.taskId)
     const classification = classifyError(result.error)
     const note = tracker.note(signature)
     if (!note.exceeded) return
-    const taskId = rootSessionId(exec?.agent?.session?.id)
-    const existing = ledger.blockers({ taskId, openOnly: true }).find((entry) => entry.reason === signature)
-    if (existing) return
-    ledger.addBlocker({
-      taskId,
-      sessionId: exec?.agent?.session?.id ?? '',
-      reason: signature,
-      kind: classification.kind,
-      needsUser: classification.needsUser,
-      alternative: classification.retryable
-        ? '同类错误多次失败；停止重复原路径，换用不同方案或记录为未验证。'
-        : classification.needsUser
-          ? '需要用户本人或原生审批；暂停该步骤并推进其他独立工作。'
-          : '环境限制；寻找安全替代方案。',
-    })
-    store.log({ decision: 'no-progress-blocker', session: shortId(exec?.agent?.session?.id), tool: exec?.name, count: note.count, kind: classification.kind })
+    if (!settings().recordImportantDecisions) {
+      store.log({ decision: 'no-progress-counted', session: shortId(scope.sessionId), task: shortId(scope.taskId), tool: exec?.name, count: note.count, kind: classification.kind })
+      return
+    }
+    const existing = ledger.blockers({ ...scope, openOnly: true }).find((entry) => entry.reason === signature)
+    if (!existing) {
+      ledger.addBlocker({
+        ...scope,
+        reason: signature,
+        kind: classification.kind,
+        needsUser: classification.needsUser,
+        alternative: classification.retryable
+          ? '同类错误多次失败；停止重复原路径，换用不同方案或记录为未验证。'
+          : classification.needsUser
+            ? '需要用户本人或原生审批；暂停该步骤并推进其他独立工作。'
+            : '环境限制；寻找安全替代方案。',
+      })
+    }
+    store.log({ decision: 'no-progress-blocker', session: shortId(scope.sessionId), task: shortId(scope.taskId), tool: exec?.name, count: note.count, kind: classification.kind })
   })
+
+  // No user-questions waterfall listener: DSH's answerer may resolve before
+  // later hooks run, so an external listener cannot reliably observe the real
+  // answer. User-sourced ledger entries are never fabricated here.
 
   function endSession(sessionId, reason) {
     revisions.delete(sessionId)
-    tracker.clear()
+    endTask(sessionId, 'completed')
     store.log({ decision: 'session-end', session: shortId(sessionId), reason })
   }
 
   ctx.on('session/event', (session, event) => {
+    if (event?.type === 'turn/start') beginTask(session?.id)
     if (event?.type === 'turn/end') endSession(session?.id, 'turn-end')
   })
   ctx.on('session/disposed', (session) => endSession(session?.id, 'session-disposed'))
   ctx.on('agent/error', ({ agent }) => endSession(agent?.session?.id, 'agent-error'))
 
   registerTool()
+  try {
+    const ask = ctx.tools?.get?.('ask_user_question')
+    evidence.timedQuestionsAvailable = Boolean(ask?.parameters?.properties?.timeout)
+  } catch { evidence.timedQuestionsAvailable = false }
 
   /* ---------------- web settings RPC ---------------- */
 
@@ -330,12 +428,13 @@ export function apply(ctx, config = {}) {
   function mountRpc(routeCtx) {
     const webServer = routeCtx.get('webServer')
     if (!webServer) return
+    const advertised = typeof webServer.getOrigin === 'function' ? String(webServer.getOrigin() ?? '') : ''
     routeCtx.effect(() => webServer.register({
       kind: 'prefix',
       path: RPC_CHANNEL,
       auth: 'anonymous',
       handler: async (request, response) => {
-        if (!isLoopbackRequest(request) || !isTrustedOrigin(request)) {
+        if (!isLoopbackRequest(request) || !isTrustedOrigin(request, advertised)) {
           response.writeHead(403); response.end('forbidden'); return
         }
         const endpoint = endpointOf(request.url)
@@ -352,6 +451,8 @@ export function apply(ctx, config = {}) {
         if (message === undefined || message.method !== endpoint) {
           response.writeHead(400); response.end('invalid client-request message'); return
         }
+        evidence.rpcCalls += 1
+        if (endpoint === 'client-ready') evidence.clientSeenAt = Date.now()
         response.writeHead(200, { 'content-type': 'application/json' })
         try {
           response.end(envelopeOf(message.rpcId, await answerRpc(endpoint, message.payload)))
@@ -419,6 +520,8 @@ export function apply(ctx, config = {}) {
       }
       case 'settings':
         return okResult(settingsPayload())
+      case 'client-ready':
+        return okResult({ accepted: true, at: evidence.clientSeenAt })
       case 'save-settings': {
         const patch = request.settings && typeof request.settings === 'object' ? request.settings : {}
         const before = settings().defaultAutonomy
@@ -430,25 +533,52 @@ export function apply(ctx, config = {}) {
           })
           store.log({ decision: 'default-autonomy-changed', reason: settings().defaultAutonomy })
         }
+        ledger.configure({ limit: settings().ledgerLimit, retentionDays: settings().ledgerRetentionDays })
+        trackers.refresh(settings().noProgressRetryLimit)
         store.log({ decision: 'save-settings', reason: 'updated' })
-        return okResult(settingsPayload())
+        const persisted = store.flush()
+        return okResult({ ...settingsPayload(), persisted, writeError: persisted ? '' : store.lastWriteError })
       }
       case 'diagnostics': {
         const limit = Number.isFinite(request.limit) ? Math.max(1, Math.min(200, Math.round(request.limit))) : 30
+        const sessionId = typeof request.sessionId === 'string' ? request.sessionId : ''
+        const scope = {
+          taskId: sessionId ? taskIdFor(sessionId) : '',
+          sessionId,
+          rootId: sessionId ? rootSessionId(sessionId) : '',
+        }
         return okResult({
           log: store.getLog(limit),
-          ledger: ledger.report({ taskId: request.taskId, sessionId: request.sessionId }),
-          noProgress: tracker.snapshot(),
+          ledger: ledger.report(scope),
+          noProgress: trackers.snapshot(),
           state: store.stats(),
+          effect: {
+            hostLoaded: true,
+            hostLoadedAt: evidence.hostLoadedAt,
+            clientSeenAt: evidence.clientSeenAt,
+            rpcCalls: evidence.rpcCalls,
+            toolRegistered: evidence.toolRegistered,
+            toolsResultSeen: evidence.toolsResultSeen,
+            promptSectionsSeen: { ...evidence.promptSectionsSeen },
+            taskId: scope.taskId,
+            inherited: sessionId ? isSubagentSession(sessionsService()?.get(sessionId)) : false,
+            persistenceOk: !store.lastWriteError,
+            writeError: store.lastWriteError,
+            timedQuestionsAvailable: evidence.timedQuestionsAvailable,
+          },
           notice: IDLE_NOTICE,
         })
       }
       case 'clear-log':
         store.clearLog()
-        return okResult({ cleared: true })
+        return okResult({ cleared: true, persisted: store.flush() })
       case 'clear-ledger':
-        ledger.clear()
-        return okResult({ cleared: true })
+        {
+          const sessionId = typeof request.sessionId === 'string' ? request.sessionId : ''
+          const scope = sessionId ? { taskId: taskIdFor(sessionId), sessionId, rootId: rootSessionId(sessionId) } : null
+          ledger.clear(scope)
+          return okResult({ cleared: true, scope: scope ? 'session' : 'all', persisted: store.flush() })
+        }
       default:
         return failResult('not-found', `unknown endpoint ${JSON.stringify(endpoint)}`)
     }
@@ -467,12 +597,17 @@ function isLoopbackRequest(request) {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
-function isTrustedOrigin(request) {
+function isTrustedOrigin(request, advertised = '') {
   const origin = request?.headers?.origin
-  if (typeof origin !== 'string' || !origin.length) return true
   const host = request?.headers?.host
-  if (typeof host !== 'string' || !host.length) return false
-  try { return new URL(origin).host === host } catch { return false }
+  if (typeof origin !== 'string' || !origin.length || typeof host !== 'string' || !host.length) return false
+  try {
+    const source = new URL(origin)
+    if (!['http:', 'https:'].includes(source.protocol)) return false
+    if (source.host !== host) return false
+    if (advertised) return source.origin === new URL(advertised).origin
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(source.hostname)
+  } catch { return false }
 }
 
 function okResult(value) { return { ok: true, value } }
