@@ -395,7 +395,7 @@ window.__ModuleLoader__.load({
           },
             h('div', { className: 'dem-menu-head' }, translate('amenu.title')),
             state?.inherited ? h('div', { className: 'dem-hint' }, translate('amenu.inherited')) : null,
-            lastRpcError ? h('div', { className: 'dem-hint dem-error' }, translate('menu.noRpc')) : null,
+            lastRpcError ? h('div', { className: 'dem-hint dem-error' }, `${translate('menu.noRpc')}（${lastRpcError}）`) : null,
             AUTONOMY_IDS.map((id) => menuItem(id, current, choose, `autonomy.${id}`, `desc.${id}`, state?.inherited)),
           )
           : null
