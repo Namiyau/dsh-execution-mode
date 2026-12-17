@@ -12,7 +12,7 @@ Lightweight autonomy and reporting control for DeepSeek Harness.</p>
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.1-5b7cfa?style=flat-square">
   <img alt="tests" src="https://img.shields.io/badge/tests-31%20passed-2fbf8f?style=flat-square">
 </p>
 
@@ -78,4 +78,4 @@ Delivery reports are built from ledger facts and real outcomes: completion, impo
 
 Existing autonomy, reporting and defaults are preserved. A legacy session `mode` is only used to derive autonomy when no explicit value exists. The old prompt section is withdrawn through replacement/retirement without rewriting history. The previous state file is backed up as `state.v0.3.0.json`. Package ID, storage directory, RPC namespace and plugin identity are unchanged.
 
-Verification: 31 automated tests passed. The live client was hot-reloaded through DSH's official plugin reload, RPC polling resumed successfully without restarting or closing DSH. Real-client question flow, timed/pending and cross-client concurrency were not verified.
+Verification: 31 automated tests passed. In v0.5.1 both autonomy and reporting dimensions were switched and restored in the live client with no Host-channel error, without restarting or closing DSH. Real-client question flow, timed/pending and cross-client concurrency were not verified.

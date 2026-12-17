@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.1-5b7cfa?style=flat-square">
   <img alt="tests" src="https://img.shields.io/badge/tests-31%20passed-2fbf8f?style=flat-square">
 </p>
 
@@ -78,4 +78,4 @@ DSH 0.3.0-rc.2 の `ask_user_question` は legacy ブロッキングツールの
 
 既存の自律モード・レポートモード・既定設定は保持。旧 session `mode` は明示的な自律設定がない場合のみ従来の変換表で推定します。旧プロンプト段落は replacement/retirement で撤回し、履歴は書き換えません。旧状態ファイルは `state.v0.3.0.json` にバックアップします。パッケージ ID・保存先・RPC 名前空間・プラグイン識別子は不変です。
 
-検証：自動テスト 31 件すべて成功。実クライアントは DSH 公式プラグイン再読み込みでホットリロードし、再起動・終了なしで RPC ポーリング復旧を確認。実クライアントの質問フロー、timed/pending、クライアント間並行は未検証。
+検証：自動テスト 31 件すべて成功。v0.5.1 では実クライアントで自律とレポートの両方を切り替えて元に戻し、Host チャネルエラーなしを確認。再起動・終了なし。実クライアントの質問フロー、timed/pending、クライアント間並行は未検証。

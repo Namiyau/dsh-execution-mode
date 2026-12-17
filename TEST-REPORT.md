@@ -1,4 +1,4 @@
-# dsh-execution-mode v0.5.0 测试报告
+# dsh-execution-mode v0.5.1 测试报告
 
 日期：2026-12-15 · 环境：DeepSeek Harness Desktop `0.3.0-rc.2` / Windows / Node `v24.16.0`
 
@@ -34,6 +34,14 @@
 - 无进展只记录阻塞，不取消工具、不弹窗。
 - 客户端注册：恰好两个输入框按钮，无旧执行模式按钮。
 - 交付报告基于账本事实，分别陈述实际验证、模拟验证与未验证。
+
+## v0.5.1 真实切换验证
+
+- 在同一 DSH 客户端窗口中实际打开自主与汇报菜单，菜单内不再显示“Host 通道未连接”。
+- 自主模式由“我是智障”切到“原生”，按钮与 Prompt Section 同步更新；随后恢复为“我是智障”。
+- 汇报模式由“话痨”切到“寡言”，按钮与 Prompt Section 同步更新；随后恢复为“话痨”。
+- 状态日志确认 `set-autonomy native/autopilot` 与 `set-reporting quiet/talkative` 均由 RPC 成功写入，且 `rpc state` 持续轮询。
+- 菜单错误提示改为显示具体 RPC 错误码，便于后续定位。
 
 ## v0.4.1 UI 回归覆盖
 

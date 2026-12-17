@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.5.0-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.1-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2-6b7280?style=flat-square">
   <img alt="tests" src="https://img.shields.io/badge/tests-31%20passed-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
@@ -86,4 +86,4 @@ Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前�
 - 旧状态文件会自动备份为 `state.v0.3.0.json`，支持回退。
 - 包 ID、存储目录、RPC 命名空间与插件标识保持不变。
 
-验证：31 项自动化测试全部通过；真实客户端已通过官方热重载恢复 RPC 并确认状态轮询成功，未重启或关闭 DSH 客户端。真实客户端问答、timed 提问与跨客户端并发未实机验证。详见[测试报告](TEST-REPORT.md)与[兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)。
+验证：31 项自动化测试全部通过；v0.5.1 在真实客户端中完成自主/汇报两个维度的实际切换与恢复验证，菜单无 Host 通道错误，未重启或关闭 DSH 客户端。timed 提问与跨客户端并发未实机验证。详见[测试报告](TEST-REPORT.md)与[兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)。

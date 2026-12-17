@@ -1,4 +1,4 @@
-# dsh-execution-mode v0.5.0 兼容性矩阵
+# dsh-execution-mode v0.5.1 兼容性矩阵
 
 日期：2026-12-15。证据级别：**实测** = 本机 `cordis_inspect` / `plugin_manager` / 已安装源码；**上游** = GitHub release/master 源码；**未验证** = 需真实客户端或用户配置才能确认。
 
@@ -8,13 +8,13 @@
 | --- | --- | --- |
 | 当前运行 DSH | `0.3.0-rc.2` | 实测 `Runtime.getVersion` |
 | 上游最新 release | `dsh-v0.3.0-rc.2`（2026-12-14，prerelease） | 上游 releases API |
-| 插件包版本 | `0.5.0` | 实测 |
+| 插件包版本 | `0.5.1` | 实测 |
 | 插件加载 | bundle enabled、Host 工具 `decision_ledger` 可见、Client slot `execution-autonomy`(41)/`execution-reporting`(42)/`execution-mode`(22) 占用 | 实测 |
 | 配置入口 | 自有 RPC `/dsh-execution-mode`，无 DSH Config schema | 实测 |
 
 ## DSH API 兼容性
 
-| 能力 | 0.3.0-rc.2 ～ 0.3.x（实测 rc.2） | v0.5.0 使用方式 | 证据 |
+| 能力 | 0.3.0-rc.2 ～ 0.3.x（实测 rc.2） | v0.5.1 使用方式 | 证据 |
 | --- | --- | --- | --- |
 | `engines.dsh` | SemVer range；有声明时优先于 peerDependencies；预发布版需与比较器同一 major.minor.patch | `>=0.3.0-rc.2 <0.4.0-0`；用 npm semver 实测 rc.2、0.3.0、0.3.1 通过，0.4.0-0 拒绝 | 上游 + 实测 |
 | `systemPrompt.section()` | `name/order/text/interpolate/complete/replacement/retirement`；同名近 scope 胜；replacement/retirement 受支持 | 三个 section：旧执行段撤回、自主、汇报 | 实测 + 上游 |
