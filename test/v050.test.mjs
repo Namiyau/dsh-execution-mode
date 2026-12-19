@@ -31,6 +31,7 @@ function makeEnv(sessions = [], askTool = null) {
     },
   }
   const ctx = {
+    connection,
     systemPrompt: { section(def) { sections.push(def); return () => {} } },
     tools: {
       register(def) { tools.push(def); return () => {} },
@@ -42,7 +43,7 @@ function makeEnv(sessions = [], askTool = null) {
       if (name === 'connection') return connection
       return undefined
     },
-    inject(_deps, cb) { cb({ get: (name) => ctx.get(name), connection, effect: (fn) => fn() }); return () => {} },
+    inject(_deps, cb) { return () => {} },
     effect(fn) { fn(); return () => {} },
   }
   return { ctx, sections, tools, listeners, routes, map, connection }

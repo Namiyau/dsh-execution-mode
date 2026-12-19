@@ -23,7 +23,7 @@ const tempHome = (t) => {
 }
 
 test('v0.4.0 has no injected desktop services and no execution-mode exports', () => {
-  assert.deepEqual(inject, ['tools', 'systemPrompt'])
+  assert.deepEqual(inject, ['tools', 'systemPrompt', 'connection'])
   assert.equal(DEFAULT_SETTINGS.settingsVersion, 7)
   assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'defaultMode'), false)
   assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'decisionWaitSec'), false)
@@ -158,6 +158,7 @@ function makeCtx({ sessions = [], answers = [] } = {}) {
     },
   }
   const ctx = {
+    connection,
     systemPrompt: { section(definition) { sections.push(definition); return () => {} } },
     tools: { register(definition, options) { tools.push({ definition, options }); return () => {} } },
     on(name, listener) { const list = listeners.get(name) ?? []; list.push(listener); listeners.set(name, list); return () => {} },
@@ -167,12 +168,7 @@ function makeCtx({ sessions = [], answers = [] } = {}) {
       if (name === 'connection') return connection
       return undefined
     },
-    inject(deps, callback) {
-      registrations.push(deps)
-      const scope = { get: (name) => this.get(name), connection, effect: (fn) => fn() }
-      callback(scope)
-      return () => {}
-    },
+    inject(deps, callback) { registrations.push(deps); return () => {} },
     effect(fn) { fn(); return () => {} },
   }
   return { ctx, sections, tools, listeners, registrations, routes, connection }

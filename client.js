@@ -185,6 +185,7 @@ window.__ModuleLoader__.load({
         return text
       }
 
+      // v0.5.2: force Client HMR reload with the Host top-level connection inject.
       let lastRpcError = ''
       const rpcCall = async (endpoint, payload) => {
         try {
