@@ -1,4 +1,4 @@
-# dsh-execution-mode v0.5.1 — Technical Notes
+# dsh-execution-mode v0.5.2 — Technical Notes
 
 > Position: tools choose themselves; foreground belongs to the computer-use plugins. This plugin only owns autonomy, reporting, decisions and delivery. See the [README](../README.en.md).
 

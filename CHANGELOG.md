@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2 — 2026-12-19
+
+> 修复 v0.5.1 发布后再次出现的 `HTTP 405` 通道失败。
+
+- 根因：`ctx.inject(['connection'], ...)` 在当前 Host 启动顺序下未可靠触发，导致 `/dsh-execution-mode` RPC 路由未注册，客户端 POST 落到只允许 GET/HEAD 的资源回退路由并返回 405。
+- 修复：将 `connection` 放入插件顶层 `inject`，并在 `apply()` 中直接调用 `mountRpc(ctx)`，确保插件激活时 RPC 路由已注册。
+- 同步改动 `client.js` 触发 Client HMR 重载；仅修改 Host 文件不会刷新浏览器端模块。
+- 热重载后状态日志确认 `host-ready /dsh-execution-mode`、`rpc state`、`rpc client-ready` 恢复，405 消失。
+- 自动化测试仍为 31 项全部通过；未重启、未关闭、未刷新 DSH 客户端。
+
 ## 0.5.1 — 2026-12-17
 
 > 针对 v0.5.0 发布后仍出现的“自主模式无法切换”做全量复查与收尾。

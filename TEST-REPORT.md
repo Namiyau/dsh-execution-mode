@@ -1,4 +1,4 @@
-# dsh-execution-mode v0.5.1 测试报告
+# dsh-execution-mode v0.5.2 测试报告
 
 日期：2026-12-15 · 环境：DeepSeek Harness Desktop `0.3.0-rc.2` / Windows / Node `v24.16.0`
 
@@ -34,6 +34,13 @@
 - 无进展只记录阻塞，不取消工具、不弹窗。
 - 客户端注册：恰好两个输入框按钮，无旧执行模式按钮。
 - 交付报告基于账本事实，分别陈述实际验证、模拟验证与未验证。
+
+## v0.5.2 RPC 注册验证
+
+- 具体错误：`transport failure for /dsh-execution-mode/client-ready: HTTP 405`，说明 POST 落到只允许 GET/HEAD 的资源回退路由，Host RPC 路由未注册。
+- 修复后将 `connection` 放入插件顶层 `inject`，并在 `apply()` 中直接注册 `ctx.connection.rpc.handle('/dsh-execution-mode', ...)`。
+- 通过 Plugin Manager 官方热重载后，状态日志确认 `host-ready /dsh-execution-mode`、`rpc state` 与 `rpc client-ready` 恢复。
+- 自动化测试 31 项全部通过；未重启、未关闭、未刷新客户端。
 
 ## v0.5.1 真实切换验证
 
