@@ -26,7 +26,7 @@ import { createDecisionLedger } from './lib/ledger.js'
 import { buildDeliveryReport } from './lib/delivery.js'
 
 export const name = 'dsh-execution-mode'
-export const inject = ['tools', 'systemPrompt', 'connection']
+export const inject = ['tools', 'systemPrompt', 'connection', 'webServer']
 
 const RPC_CHANNEL = '/dsh-execution-mode'
 const LEDGER_TOOL = 'decision_ledger'

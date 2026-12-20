@@ -1,4 +1,4 @@
-# dsh-execution-mode v0.5.2 技术说明
+# dsh-execution-mode v0.5.3 技术说明
 
 > 项目定位：工具选择自由，前台权限交给工具自身；本插件只负责自主、汇报、决策与交付。基于实测 DSH 0.3.0-rc.2，`engines.dsh` 允许 0.3.0-rc.2 ～ 0.3.x；详见 [兼容性矩阵](COMPATIBILITY-MATRIX.md)。用户向介绍见 [README](../README.md)。
 

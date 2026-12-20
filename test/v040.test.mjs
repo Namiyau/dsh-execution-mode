@@ -22,8 +22,8 @@ const tempHome = (t) => {
   return home
 }
 
-test('v0.4.0 has no injected desktop services and no execution-mode exports', () => {
-  assert.deepEqual(inject, ['tools', 'systemPrompt', 'connection'])
+test('Host injects only required services, including the RPC WebServer', () => {
+  assert.deepEqual(inject, ['tools', 'systemPrompt', 'connection', 'webServer'])
   assert.equal(DEFAULT_SETTINGS.settingsVersion, 7)
   assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'defaultMode'), false)
   assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'decisionWaitSec'), false)

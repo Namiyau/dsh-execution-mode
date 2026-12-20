@@ -1,15 +1,22 @@
-# dsh-execution-mode v0.5.2 测试报告
+# dsh-execution-mode v0.5.3 测试报告
 
-日期：2026-12-15 · 环境：DeepSeek Harness Desktop `0.3.0-rc.2` / Windows / Node `v24.16.0`
+日期：2026-12-20 · 环境：DeepSeek Harness Desktop `0.3.0-rc.2` / Windows / Node `v24.16.0`
 
 | 检查 | 结果 |
 | --- | --- |
-| `npm test` | **31 tests：31 passed / 0 failed / 0 skipped** |
+| `npm test` | **32 tests：32 passed / 0 failed / 0 skipped** |
 | `node --check index.js` | 通过 |
 | `git diff --check` | 通过 |
 | 真实客户端问答与最终组装提示词 | 未执行；不作通过声明 |
-| DSH 客户端 | 通过官方 Plugin Manager 热重载插件，未重启、关闭或刷新客户端 |
+| DSH 客户端 | 修复后通过官方 Plugin Manager 热重载；插件为 active，诊断 `rpcRegistered=true` 且观察到 RPC 调用；未重启或关闭客户端 |
 | DSH/Host 重启 | 未执行 |
+
+## v0.5.3 Host RPC 依赖回归
+
+- 修复前 Plugin Manager 实测：`include:execution-mode` 为 `failed`，诊断 `connection: RPC channels require a WebServer`；与客户端 HTTP 405 一致。
+- Host `inject` 增加 `webServer`，并添加自动化回归断言，确保 `connection` 与 `webServer` 同时声明。
+- 修复后通过官方 Plugin Manager 仅禁用/启用该插件以热重载；当前插件为 `active`，Host 诊断显示 RPC 注册成功，并已有 RPC 调用。
+- 未关闭、刷新或重启 DSH 客户端；未通过菜单更改当前会话的模式。
 
 ## v0.5.0 新增行为覆盖
 

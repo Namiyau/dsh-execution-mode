@@ -14,9 +14,9 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.5.2-5b7cfa?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.3-5b7cfa?style=flat-square">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.3.0--rc.2-6b7280?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-31%20passed-2fbf8f?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-32%20passed-2fbf8f?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf8f?style=flat-square">
 </p>
 
@@ -86,4 +86,4 @@ Yu-tao-Li、Copylee、DoYourWeb、Playwright 等工具已经具备自己的前�
 - 旧状态文件会自动备份为 `state.v0.3.0.json`，支持回退。
 - 包 ID、存储目录、RPC 命名空间与插件标识保持不变。
 
-验证：31 项自动化测试全部通过；v0.5.2 修复 405 通道失败，热重载后官方 RPC 路由注册与客户端轮询恢复，未重启或关闭 DSH 客户端。timed 提问与跨客户端并发未实机验证。详见[测试报告](TEST-REPORT.md)与[兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)。
+验证：32 项自动化测试全部通过；v0.5.3 补齐 Host RPC 所需的 `webServer` 注入依赖，修复插件启动失败导致的 405。官方热重载后插件 active、RPC 已注册并收到客户端调用；未重启或关闭 DSH 客户端，也未改变当前会话模式。timed 提问与跨客户端并发未实机验证。详见[测试报告](TEST-REPORT.md)与[兼容性矩阵](docs/COMPATIBILITY-MATRIX.md)。

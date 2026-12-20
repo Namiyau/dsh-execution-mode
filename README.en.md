@@ -12,8 +12,8 @@ Lightweight autonomy and reporting control for DeepSeek Harness.</p>
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.5.2-5b7cfa?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-31%20passed-2fbf8f?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-0.5.3-5b7cfa?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-32%20passed-2fbf8f?style=flat-square">
 </p>
 
 <p align="center">
@@ -78,4 +78,4 @@ Delivery reports are built from ledger facts and real outcomes: completion, impo
 
 Existing autonomy, reporting and defaults are preserved. A legacy session `mode` is only used to derive autonomy when no explicit value exists. The old prompt section is withdrawn through replacement/retirement without rewriting history. The previous state file is backed up as `state.v0.3.0.json`. Package ID, storage directory, RPC namespace and plugin identity are unchanged.
 
-Verification: 31 automated tests passed. v0.5.2 fixes the HTTP 405 channel failure; after hot reload the official RPC route registration and client polling resumed without restarting or closing DSH. Real-client question flow, timed/pending and cross-client concurrency were not verified.
+Verification: 32 automated tests passed. v0.5.3 adds the missing Host `webServer` injection required by RPC registration, fixing the plugin startup failure behind HTTP 405. After the official hot reload, the plugin is active and the RPC route has received client calls; DSH was not restarted or closed, and the current session mode was not changed. Real-client question flow, timed/pending and cross-client concurrency were not verified.

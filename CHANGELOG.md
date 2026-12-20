@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.3 — 2026-12-20
+
+> 修复 Host 插件启动失败，补齐官方 RPC 所需的 WebServer 依赖。
+
+- 根因：当前 DSH Plugin Manager 实测 `include:execution-mode` 因 `connection: RPC channels require a WebServer` 进入 failed，导致 `/dsh-execution-mode` 未注册并返回 HTTP 405。
+- 修复：Host 插件顶层 `inject` 增加 `webServer`，与 `connection` 一同进入 RPC 注册上下文。
+- 新增回归测试，断言 Host RPC 同时声明 `connection` 与 `webServer` 依赖。
+- DSH `0.3.0-rc.2` 实测：官方 Plugin Manager 热重载后插件为 active，诊断显示 `rpcRegistered=true` 且已有 RPC 调用；未关闭或重启客户端。未点击切换，避免改动当前会话模式。
+
 ## 0.5.2 — 2026-12-19
 
 > 修复 v0.5.1 发布后再次出现的 `HTTP 405` 通道失败。

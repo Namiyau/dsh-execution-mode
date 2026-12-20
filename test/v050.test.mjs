@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 process.env.DSH_EXECUTION_MODE_NO_WARM = '1'
-const { apply } = await import('../index.js')
+const { apply, inject } = await import('../index.js')
 const { createTrackerRegistry, failureSignature } = await import('../lib/decision.js')
 const { createDecisionLedger } = await import('../lib/ledger.js')
 const { createStore } = await import('../lib/store.js')
@@ -55,6 +55,11 @@ function rpc(env, endpoint, payload = {}, principal = 'owner') {
 
 const resultOf = (result) => result
 const session = (id, parent) => ({ id, header: parent ? { parentSession: parent } : {} })
+
+test('Host RPC declares both Connection and WebServer dependencies', () => {
+  assert.ok(inject.includes('connection'))
+  assert.ok(inject.includes('webServer'))
+})
 
 test('RPC uses the official connection channel and requires the owner principal', async (t) => {
   tempHome(t)
